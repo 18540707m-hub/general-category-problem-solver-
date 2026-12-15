@@ -39,14 +39,40 @@ geometry('Icosahedron',new T.IcosahedronGeometry(1))
 const ring=i=>[Math.cos(i*2*Math.PI/15),0,Math.sin(i*2*Math.PI/15)]
 geometry('Bipyramid',flat(Array.from({length:15},(_,i)=>[0,1,0,...ring(i),...ring(i+1),0,-1,0,...ring(i+1),...ring(i)]).flat()))
 geometry('Geodesic sphere',new T.IcosahedronGeometry(1,1))
-const letter=i=>String.fromCharCode(65+i%26)+(i>=26?'′':'')
+const letter=i=>String.fromCharCode(65+i%26)+ (i<26?'':Math.floor(i/26)+1)
 const initial=()=>new T.Quaternion().setFromEuler(new T.Euler(.29,-.42,.08))
 let rot=initial(),zoom=1,split=false,labels=false,selected=0,model,dirty=false,hit=[],saved=[],timer
 const key='alleluia.visual.v1'
 function toast(s){clearTimeout(timer);$('toast').textContent=s;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,3000)}
+const hex=v=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v)
+let mesh,centre=V(),radius=1,scaleNow=1,manual=false,dragFace=false,snapshots=[]
+// Additional triangles have sequential IDs. A join reuses one existing object.
+function build(m){
+ const base=shapes[m.shape],vertices=base.vertices.map(v=>v.clone()),faces=base.faces.slice(),edges=new Set(base.edges)
+ for(const a of m.added||[]){
+  const j=vertices.length
+  if(a.at!==null&&(!Number.isInteger(a.at)||a.at<0||a.at>=j))throw Error()
+  const tri=a.at===null?[j,j+1,j+2]:[a.at,j,j+1]
+  faces.push(tri)
+  pairs(tri).forEach(([x,y])=>edges.add(x+'-'+y))
+  while(vertices.length<=tri[2])vertices.push(V())
+ }
+ if(m.points){
+  if(!Array.isArray(m.points)||m.points.length!==vertices.length)throw Error()
+  m.points.forEach((p,i)=>{
+   if(!Array.isArray(p)||p.length!==3||!p.every(x=>Number.isFinite(x)&&Math.abs(x)<=1e6))throw Error()
+   vertices[i].fromArray(p)
+  })
+ }else if(m.added?.length)throw Error()
+ return {vertices,faces,edges,base:base.faces.length}
+}
 function clean(m){
  if(!m||!Object.hasOwn(shapes,m.shape)||typeof m.title!=='string'||!m.title.trim()||m.title.length>70)throw Error()
- const g=shapes[m.shape],out={shape:m.shape,title:m.title,objects:{},arrows:{}}
+ if(m.added!==undefined&&(!Array.isArray(m.added)||m.added.length>250))throw Error()
+ const g=build(m),out={shape:m.shape,title:m.title,objects:{},arrows:{},palette:{},points:g.vertices.map(v=>v.toArray()),added:(m.added||[]).map(a=>({at:a.at,note:String(a.note||'').slice(0,430)}))}
+ for(const k of ['body','edge','background',...g.faces.keys()]){
+  if(hex(m.palette?.[k]))out.palette[k]=m.palette[k]
+ }
  for(const [group,keys] of [['objects',g.vertices.keys()],['arrows',g.edges]]){
   for(const k of keys){
    const v=m[group]?.[k]
@@ -65,7 +91,9 @@ function persist(list){
  catch{toast('Cannot save locally. Use Export.');return false}
 }
 // Three.js projects each face into an orthographic view. Keep screen polygons for picking.
-function draw(canvas,g,thumb=false){
+function draw(canvas,g,thumb=false,style=model.palette){
+ const bounds=thumb?frame(g):{centre,radius}
+ const factor=bounds.radius
  const w=canvas.clientWidth,h=canvas.clientHeight
  if(!w||!h)return
  const d=Math.min(2,devicePixelRatio)
@@ -74,15 +102,17 @@ function draw(canvas,g,thumb=false){
  }
  const c=canvas.getContext('2d')
  c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h)
- const q=thumb?initial():rot,scale=thumb?w*.43:Math.min(w*.408,(h-140)*.46)*zoom
+ const q=thumb?initial():rot,scale=(thumb?w*.43:Math.min(w*.408,(h-140)*.46)*zoom)/factor
+ if(!thumb)scaleNow=scale
  const center=V(w/2,h/2-(thumb?0:6),0)
  const camera=new T.OrthographicCamera(-1,1,1,-1,.1,10)
  camera.position.z=4;camera.updateMatrixWorld()
  const faces=g.faces.map((tri,i)=>{
-  const vs=tri.map(j=>g.vertices[j].clone().applyQuaternion(q))
+  const vs=tri.map(j=>g.vertices[j].clone().sub(bounds.centre).applyQuaternion(q))
   const mid=vs.reduce((s,v)=>s.add(v),V()).divideScalar(3)
   const n=new T.Triangle(...vs).getNormal(V())
-  if(g.faces.length===1&&n.z<0||g.faces.length>1&&n.dot(mid)<0)n.negate()
+  const sheet=i>=g.base||g.base===1
+  if(sheet?n.z<0:n.dot(mid.clone().add(bounds.centre.clone().applyQuaternion(q)))<0)n.negate()
   const points=vs.map(v=>{
    if(!thumb&&split)v.multiplyScalar(.72).addScaledVector(mid,.56)
    const p=v.project(camera)
@@ -98,9 +128,20 @@ function draw(canvas,g,thumb=false){
   p.forEach(({x,y},j)=>j?path.lineTo(x,y):path.moveTo(x,y));path.closePath()
   const light=Math.max(0,n.dot(V(-.48,.72,.50)))
   c.fillStyle=back?'#14334958':active?'rgba(66,227,180,.76)':'hsla('+(205-light*25)+',72%,'+(21+light*31)+'%,.82)'
+  const tint=style?.[i]||style?.body
+  if(tint){
+   c.fillStyle=tint+(back?'50':'e6')
+   c.fill(path)
+   c.fillStyle='rgba(0,0,0,'+(back?.08:active?0:.32*(1-light))+')'
+  }
   c.fill(path)
   c.lineWidth=thumb?.8:active?2:1.35
   c.strokeStyle=back?'#6399bb55':active?'#a6ffe3':thumb?'#8edee9':'#7ddcf1'
+  if(style?.edge)c.strokeStyle=style.edge+(back?'66':'ff')
+  if(active){
+   c.lineWidth=5;c.strokeStyle='#06242c';c.stroke(path)
+   c.lineWidth=2.8;c.strokeStyle='#f6ffff'
+  }
   c.stroke(path)
   if(!back){
    front.push({path,i})
@@ -118,14 +159,17 @@ function draw(canvas,g,thumb=false){
  }
  if(!thumb)hit=front.reverse()
 }
-function render(){draw($('view'),shapes[model.shape])}
+function render(){draw($('view'),mesh)}
 function focusFace(){
- const g=shapes[model.shape],mid=g.faces[selected].reduce((s,i)=>s.add(g.vertices[i]),V())
+ const g=mesh,tri=g.faces[selected]
+ const mid=new T.Triangle(...tri.map(j=>g.vertices[j])).getNormal(V())
+ if(selected>=g.base){rot=new T.Quaternion().setFromUnitVectors(mid,V(0,0,1));return}
+ if(mid.dot(g.vertices[tri[0]])<0)mid.negate()
  rot=g.faces.length===1?new T.Quaternion():new T.Quaternion().setFromUnitVectors(mid.normalize(),V(0,0,1))
 }
 function inspect(){
  $('faces').value=selected
- const tri=shapes[model.shape].faces[selected]
+ const tri=mesh.faces[selected]; refreshTools()
  $('dots').innerHTML=tri.map((j,i)=>{
   const x=[32,115,198][i],y=[84,24,84][i]
   return '<circle cx="'+x+'" cy="'+y+'" r="15" fill="#153c39" stroke="#4db99e"/><text x="'+x+'" y="'+(y+5)+'">'+letter(j)+'</text>'
@@ -135,7 +179,7 @@ function inspect(){
   for(const [k,s,hint] of items){
    const l=document.createElement('label'),b=document.createElement('span'),input=document.createElement('input')
    b.textContent=s;input.placeholder=hint;input.maxLength=120;input.value=model[group][k]||''
-   input.oninput=()=>{model[group][k]=input.value;dirty=true;$('status').textContent='Unsaved changes';render()}
+   input.onfocus=()=>remember();input.oninput=()=>{model[group][k]=input.value;dirty=true;$('status').textContent='Unsaved changes';render()}
    l.append(b,input);$(group).append(l)
   }
  }
@@ -145,13 +189,17 @@ function inspect(){
 }
 function choose(i){selected=i;focusFace();inspect()}
 function canLeave(){return !dirty||confirm('Discard unsaved changes?')}
-function load(m,index=-1){
- model=clean(m);current=index;dirty=false;zoom=1;rot=initial();split=false;$('explode').classList.remove('on')
- $('drawer').classList.remove('open')
- const g=shapes[m.shape]
- $('name').textContent=m.title
+function stats(){
+ const g=mesh
  $('stats').textContent=g.vertices.length+' objects  ·  '+g.edges.size+' arrows  ·  '+g.faces.length+(g.faces.length===1?' face':' faces')
  $('faces').replaceChildren(...g.faces.map((_,i)=>new Option('Face '+(i+1)+' of '+g.faces.length,i)))
+}
+function load(m,index=-1){
+ document.querySelector('aside:last-child').scrollTop=0;model=clean(m);current=index;dirty=false;zoom=1;rot=initial();split=false;$('explode').classList.remove('on')
+ $('drawer').classList.remove('open')
+ const g=mesh=build(model)
+ snapshots=[]; fit();stats();mode(false);$('source').value='-1';sources()
+ $('name').textContent=m.title
  selected=g.faces.map(t=>t.reduce((p,j)=>p.add(g.vertices[j]),V()).applyQuaternion(rot).z).reduce((best,z,i,a)=>z>a[best]?i:best,0)
  $('update').textContent=index<0?'Save to library':'Update saved structure'
  $('remove').hidden=index<0
@@ -164,9 +212,9 @@ function library(){
   const b=document.createElement('button'),c=document.createElement('canvas'),desc=document.createElement('div'),s=document.createElement('small')
   b.className='tile'+(index===current&&(index>=0||model.shape===m.shape)?' active':'')
   c.style.cssText='width:43px;height:43px'
-  desc.textContent=m.title;s.textContent=shapes[m.shape].faces.length===1?'1 face':shapes[m.shape].faces.length+' faces'
+  const sample=build(m);desc.textContent=m.title;s.textContent=sample.faces.length===1?'1 face':sample.faces.length+' faces'
   desc.append(s);b.append(c,desc);$(index<0?'templates':'saved').append(b)
-  draw(c,shapes[m.shape],true)
+  draw(c,sample,true,m.palette)
   b.onclick=()=>{if(canLeave())load(m,index)}
  }
  Object.keys(shapes).forEach(shape=>tile({shape,title:shape},-1))
@@ -179,7 +227,7 @@ $('prev').onclick=()=>choose((selected+$('faces').length-1)%$('faces').length)
 $('library').onclick=()=>{$('drawer').classList.toggle('open');library()}
 $('explode').onclick=()=>{split=!split;$('explode').classList.toggle('on',split);render()}
 $('labels').onclick=()=>{labels=!labels;$('labels').classList.toggle('on',labels);render()}
-$('reset').onclick=()=>{zoom=1;focusFace();render()}
+$('reset').onclick=()=>{fit();focusFace();render()}
 $('expand').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stage').requestFullscreen()}catch{toast('Full screen unavailable in this browser')}}
 function magnify(f){zoom=Math.min(5,Math.max(.36,zoom*f));render()}
 $('plus').onclick=()=>magnify(1.2);$('minus').onclick=()=>magnify(1/1.2)
@@ -188,7 +236,20 @@ let origin,moved=false
 canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.001))}
 const distance=()=>{const [a,b]=pointers.values();return a.distanceTo(b)}
 const pos=e=>new T.Vector2(e.clientX,e.clientY)
+function pick(e){
+ const r=canvas.getBoundingClientRect(),c=canvas.getContext('2d')
+ c.save();c.resetTransform()
+ const face=hit.find(f=>c.isPointInPath(f.path,e.clientX-r.left,e.clientY-r.top))
+ c.restore()
+ return face
+}
+let recorded=false
 canvas.onpointerdown=e=>{
+ dragFace=false;recorded=false
+ if(manual&&!pointers.size){
+  const face=pick(e)
+  if(face){selected=face.i;inspect();dragFace=true}
+ }
  canvas.setPointerCapture(e.pointerId);origin=pos(e);pointers.set(e.pointerId,origin);moved=pointers.size>1
 }
 canvas.onpointermove=e=>{
@@ -198,16 +259,19 @@ canvas.onpointermove=e=>{
  pointers.set(e.pointerId,p)
  if(before){magnify(distance()/before);return}
  if(p.distanceTo(origin)>4)moved=true
+ if(moved&&dragFace){
+  if(!recorded){remember();recorded=true}
+  const d=V(p.x-last.x,last.y-p.y,0).divideScalar(scaleNow).applyQuaternion(rot.clone().invert())
+  changePoints(v=>v.add(d))
+  return
+ }
  if(moved){rot.premultiply(new T.Quaternion().setFromEuler(new T.Euler((p.y-last.y)*.009,(p.x-last.x)*.009,0))).normalize();render()}
 }
 canvas.onpointercancel=e=>{pointers.delete(e.pointerId);moved=true}
 canvas.onpointerup=e=>{
  pointers.delete(e.pointerId)
  if(moved)return
- const r=canvas.getBoundingClientRect(),c=canvas.getContext('2d')
- c.save();c.resetTransform()
- const face=hit.find(f=>c.isPointInPath(f.path,e.clientX-r.left,e.clientY-r.top))
- c.restore()
+ const face=pick(e)
  if(face){selected=face.i;inspect();if(document.fullscreenElement)document.exitFullscreen()}
 }
 for(const shape of Object.keys(shapes))$('shape').add(new Option(shape,shape))
@@ -241,7 +305,7 @@ $('form').onsubmit=e=>{
 $('update').onclick=()=>{
  if(current<0)return promptName(false)
  const list=saved.slice();list[current]=clean(model)
- if(persist(list)){dirty=false;$('status').textContent='Saved in this browser.';toast('Changes saved')}
+ if(persist(list)){dirty=false;sources();library();$('status').textContent='Saved in this browser.';toast('Changes saved')}
 }
 $('remove').onclick=()=>{
  if(current>=0&&confirm('Delete this saved structure and its edits?')&&persist(saved.filter((_,i)=>i!==current)))load({shape:model.shape,title:model.shape})
@@ -262,5 +326,206 @@ $('file').onchange=async e=>{
  }catch{toast('Choose a valid Alleluia structure JSON file.')}
 }
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+function frame(g){
+ const box=new T.Box3().setFromPoints(g.vertices),centre=box.getCenter(V())
+ return {centre,radius:Math.max(.1,...g.vertices.map(v=>v.distanceTo(centre)))}
+}
+function fit(){
+ const f=frame(mesh);centre=f.centre;radius=f.radius;zoom=1
+}
+function remember(){
+ snapshots.push({model:structuredClone(model),selected,dirty,rot:rot.clone(),centre:centre.clone(),radius,zoom})
+ if(snapshots.length>40)snapshots.shift()
+ $('undo').disabled=false
+}
+function changed(){
+ dirty=true;$('status').textContent='Unsaved changes';render()
+}
+$('undo').onclick=()=>{
+ if(!snapshots.length)return
+ const s=snapshots.pop()
+ ;({model,selected,rot,centre,radius,zoom}=s)
+ mesh=build(model);stats();sources();inspect();changed()
+}
+function mode(on){
+ manual=on
+ $('manual').classList.toggle('on',on)
+ $('manual').textContent=on?'✓ Drag face':'Drag face'
+ $('hint').textContent=on?'Drag a face · Drag outside to rotate':'Drag to rotate · Tap a face to edit'
+ if(on&&split)$('explode').click()
+}
+$('manual').onclick=()=>mode(!manual)
+$('explode').addEventListener('click',()=>mode(false))
+for(const b of document.querySelectorAll('[data-panel]'))b.onclick=()=>{
+ for(const a of document.querySelectorAll('[data-panel]')){
+  $(a.dataset.panel).hidden=a!==b;a.classList.toggle('on',a===b)
+ }
+ if(b.dataset.panel!=='tools')mode(false)
+ else sources()
+}
+function changePoints(fn){
+ const indices=mesh.faces[selected],points=indices.map(i=>fn(mesh.vertices[i].clone()))
+ if(points.some(p=>p.toArray().some(x=>!Number.isFinite(x)||Math.abs(x)>1e6)))return toast('Movement limit reached')
+ indices.forEach((j,k)=>{mesh.vertices[j]=points[k];model.points[j]=points[k].toArray()})
+ changed()
+}
+for(const [name,value] of [['X',.1],['Y',.1],['Z',.1],['Turn °',15],['Size %',10]]){
+ const tr=$('steps').insertRow()
+ tr.insertCell().textContent=name
+ const input=document.createElement('input')
+ input.type='number';input.min='0.001';input.step='any';input.value=value;input.max=name==='Size %'?99:360
+ input.setAttribute('aria-label',name+' step')
+ for(const sign of [-1,1]){
+  const b=document.createElement('button')
+  b.textContent=sign===1?'+':'−';b.title=(sign===1?'Increase ':'Decrease ')+name
+  tr.insertCell().append(b)
+  if(sign===-1)tr.insertCell().append(input)
+  b.onclick=()=>{
+   if(!input.value||!input.reportValidity())return
+   remember()
+   const delta=sign*Number(input.value)
+   const mid=mesh.faces[selected].reduce((s,j)=>s.add(mesh.vertices[j]),V()).divideScalar(3)
+   const axis=V(0,0,1).applyQuaternion(rot.clone().invert())
+   changePoints(p=>{
+    if(name.length===1){p[name.toLowerCase()]+=delta;return p}
+    p.sub(mid)
+    if(name==='Turn °')p.applyAxisAngle(axis,delta*Math.PI/180)
+    else p.multiplyScalar(1+delta/100)
+    return p.add(mid)
+   })
+  }
+ }
+}
+function paint(){
+ const bg=model.palette.background,stage=$('stage')
+ stage.style.background=bg||''
+ stage.style.setProperty('--bg',bg||'#090e17')
+ stage.classList.toggle('light',!!bg&&new T.Color(bg).getHSL({}).l>.56)
+ $('palette').replaceChildren()
+ for(const [k,title,def] of [[selected,'Selected face','#40e5b2'],['body','Base colour','#198fb4'],['edge','Edges','#77d9ff'],['background','Background','#090e17']]){
+  const cap=document.createElement('div'),row=document.createElement('div')
+  cap.className='cap';cap.textContent=title;row.className='swatches'
+  const set=v=>{remember();model.palette[k]=v;paint();changed()}
+  const colours=k==='background'?['#090e17','#25364d','#3e2245','#13403e','#fff5de','#ffffff']:['#40e5b2','#39a7ff','#ae86ff','#ff759c','#ffab52','#ffdf61']
+  for(const v of colours){
+   const b=document.createElement('button')
+   b.style.background=v;b.title=title+' '+v;b.classList.toggle('chosen',model.palette[k]===v)
+   b.onclick=()=>set(v);row.append(b)
+  }
+  const input=document.createElement('input');input.type='color';input.title='Custom '+title
+  input.value=model.palette[k]||def;input.onchange=()=>set(input.value)
+  row.append(input);$('palette').append(cap,row)
+ }
+}
+$('unpaint').onclick=()=>{remember();delete model.palette[selected];paint();changed()}
+$('clearStyle').onclick=()=>{remember();model.palette={};paint();changed()}
+const effects={
+ add:['Addition','Copy all three objects and arrows into this structure.'],
+ join:['Join at first object','Use the first object of the selected destination face in place of the first source object. Copy the other two and all arrow labels.'],
+ colour:['Mark face','Apply a colour to the selected destination face.'],
+ copy:['Copy interpretation','Append source object and arrow labels to corresponding items on the selected face. Shared items change too.']
+}
+let rules=[]
+const ruleKey='alleluia.operations.v1'
+try{rules=JSON.parse(localStorage.getItem(ruleKey)||'[]').filter(r=>Object.hasOwn(effects,r.kind)&&hex(r.tint)&&typeof r.name==='string'&&typeof r.text==='string')}catch{}
+function sources(){
+ const old=$('source').value
+ $('source').replaceChildren(new Option('This structure','-1'),...saved.map((m,i)=>new Option((i+1)+' · '+m.title,i)))
+ if(old&&+old<saved.length)$('source').value=old
+ parts()
+}
+function source(){return saved[+$('source').value]||model}
+function parts(){
+ const m=source(),g=build(m),old=$('part').selectedIndex
+ $('part').replaceChildren(...g.faces.map((t,i)=>new Option('Face '+(i+1)+' · '+t.map(j=>m.objects[j]||letter(j)).join(' → '),i)))
+ $('part').selectedIndex=old>=0&&old<g.faces.length?old:0
+ explain()
+}
+function explain(){
+ const kind=$('action').value
+ if(!kind||!model)return
+ const m=source(),t=build(m).faces[+$('part').value],d=mesh.faces[selected]
+ $('summary').textContent=kind==='colour'?'Only the selected face will change.':t.map(j=>m.objects[j]||letter(j)).join(' → ')+'  ·  Into '+model.title+(kind==='add'?'':' / face '+(selected+1))
+ $('meaning').textContent=effects[kind][1]+(kind==='join'?' '+(m.objects[t[0]]||letter(t[0]))+' becomes '+(model.objects[d[0]]||letter(d[0]))+'.':'')
+ $('run').textContent=effects[kind][0]
+}
+$('source').onchange=parts
+$('part').onchange=$('action').onchange=explain
+for(const [k,[title]] of Object.entries(effects)){
+ $('effect').add(new Option(title,k))
+ if(k!=='colour')$('action').add(new Option(title,k))
+}
+function applyRule({kind,name,text,tint}){
+ const m=source(),g=build(m),i=+$('part').value,t=g.faces[i],target=mesh.faces[selected]
+ if(kind==='colour'){remember();model.palette[selected]=tint;paint();changed();return}
+ if(kind==='copy'){
+  const edits=[]
+  for(const [group,from,to] of [['objects',t,target],['arrows',pairs(t).map(p=>p.join('-')),pairs(target).map(p=>p.join('-'))]]){
+   from.forEach((k,j)=>{
+    const value=m[group][k],old=model[group][to[j]]
+    if(value&&value!==old)edits.push([group,to[j],old?old+' / '+value:value])
+   })
+  }
+  if(!edits.length)return toast('No new labels to copy')
+  if(edits.some(e=>e[2].length>120))return toast('Combined label exceeds 120 characters')
+  remember()
+  for(const [group,k,v] of edits)model[group][k]=v
+  if(tint)model.palette[selected]=tint
+ }else{
+  if(model.added.length>=250)return toast('This structure already has 250 added faces')
+  const at=kind==='join'?target[0]:null
+  const j=model.points.length,dest=at===null?[j,j+1,j+2]:[at,j,j+1]
+  const box=new T.Box3().setFromPoints(mesh.vertices)
+  let pts
+  if(at===null){
+   const x=box.max.x+1.1,y=box.getCenter(V()).y
+   pts=[[x,y+.78,0],[x-.78,y-.58,0],[x+.78,y-.58,0]]
+  }else{
+   const p=mesh.vertices[at],a=model.added.filter(f=>f.at===at).length*1.15+(p.x<centre.x?Math.PI:0)
+   pts=[a-.49,a+.49].map(b=>[p.x+1.65*Math.cos(b),p.y+1.65*Math.sin(b),p.z+.38])
+  }
+  if(pts.flat().some(v=>Math.abs(v)>1e6))return toast('Movement limit reached')
+  remember()
+  model.points.push(...pts)
+  model.added.push({at,note:name+' · '+m.title+' / face '+(i+1)+(text?' — '+text:'')})
+  t.forEach((v,k)=>{if(dest[k]!==at)model.objects[dest[k]]=m.objects[v]||letter(v)})
+  pairs(t).forEach((p,k)=>{model.arrows[pairs(dest)[k].join('-')]=m.arrows[p.join('-')]||''})
+  mesh=build(model);selected=mesh.faces.length-1
+  model.palette[selected]=tint||m.palette[i]||m.palette.body||'#40e5b2'
+  fit();rot=new T.Quaternion();stats()
+  if(split)$('explode').click()
+ }
+ parts();inspect();changed();toast(name+' applied · Save to keep')
+}
+$('run').onclick=()=>applyRule({kind:$('action').value,name:$('run').textContent})
+function showRules(){
+ $('buttons').replaceChildren()
+ rules.forEach((r,i)=>{
+  const row=document.createElement('div'),b=document.createElement('button'),remove=document.createElement('button'),info=document.createElement('p')
+  row.className='row';b.className='space';b.style.borderColor=r.tint;b.textContent=r.name
+  b.onclick=()=>applyRule(r);remove.textContent='×';remove.title='Remove '+r.name
+  remove.onclick=()=>{if(confirm('Remove this transformation button?'))storeRules(rules.filter((_,j)=>j!==i))}
+  info.textContent=effects[r.kind][0]+' · '+r.text
+  row.append(b,remove);$('buttons').append(row,info)
+ })
+}
+function storeRules(next){
+ try{localStorage.setItem(ruleKey,JSON.stringify(next));rules=next;showRules()}
+ catch{toast('Cannot save transformations in this browser')}
+}
+$('rule').onsubmit=e=>{
+ e.preventDefault()
+ const name=$('ruleName').value.trim(),text=$('definition').value.trim()
+ if(!name||!text)return
+ storeRules([...rules,{name,text,kind:$('effect').value,tint:$('tint').value}])
+ $('custom').open=false;$('rule').reset()
+}
+function refreshTools(){
+ $('undo').disabled=!snapshots.length
+ $('history').textContent=model.added[selected-shapes[model.shape].faces.length]?.note||''
+ paint();explain()
+}
+showRules()
+
 load({shape:'Icosahedron',title:'Icosahedron'})
 new ResizeObserver(()=>{render();library()}).observe($('stage'))

@@ -6,6 +6,27 @@
 @media(max-width:1000px){main{grid-template-columns:200px 1fr 250px}aside{padding:16px 11px}}
 @media(max-width:820px){header{height:58px;padding:0 12px;gap:7px}header b,header button span,.desktop{display:none}.mobile{display:block}main{display:block;height:auto}#stage{height:56dvh;min-height:360px}aside:first-child{display:none;position:fixed;inset:58px 0 0;z-index:5;padding:18px}aside:first-child.open{display:block}aside:last-child{border-top:1px solid var(--line);padding:16px 20px 60px}.title{left:16px;top:13px}h1{font-size:19px}.dock{bottom:10px}.dock p{margin:7px}h2{margin-bottom:12px}#diagram{height:92px}.cap{margin-top:16px}header button{padding:10px}strong{font-size:17px}}
 @media(max-width:370px){header strong{display:none}}
+
+.tabs{display:flex;background:#090e17;border-radius:9px;padding:4px;margin:14px 0;gap:2px}
+.tabs button{flex:1;padding:9px 4px;border:none;font-size:13px;background:transparent}
+.tabs .on,#manual.on{background:#20463f;color:var(--mint)}
+#tools,#paint{margin-bottom:20px}table{width:100%;border-collapse:collapse;text-align:center}th{font-size:12px;color:var(--dim);font-weight:500}
+td{border-bottom:1px solid var(--line);padding:4px 2px}td input{max-width:72px;text-align:center;padding:10px 3px}td button{min-width:40px}
+#tools p{overflow-wrap:anywhere}#buttons button{white-space:normal;overflow-wrap:anywhere}
+#tools select{font-size:13px}summary{cursor:pointer;color:var(--mint);padding:15px 0}
+textarea{background:#171e29;border:1px solid #323b49;color:white;font:inherit;min-height:80px;width:100%;padding:9px;border-radius:8px}
+#rule>*{margin-bottom:8px}input[type=color]{height:38px;padding:3px;cursor:pointer}.swatches{display:flex;gap:6px}.swatches>*{flex:1;border-radius:9px;min-width:0;padding:0;height:34px;border:2px solid #425268}.swatches .chosen{border:3px solid white;box-shadow:0 0 0 1px #63eacd}
+#buttons .row{margin:7px 0}#history{white-space:pre-line}button:disabled{opacity:.45;cursor:default}
+#stage.light .title h1,#stage.light .title small,#stage.light .dock p{color:#121826}
+#stage.light .dock p,.title h1,.title small,.dock p{text-shadow:0 0 6px var(--bg,#090e17)}
+#tools hr{margin:14px 0}#tools .cap{margin:15px 0 10px}#tools p{margin:9px 0}
+@media(max-width:820px){#stage{height:49dvh;min-height:330px}aside:last-child{padding-top:10px}aside:last-child h2{display:none}.tabs{margin:9px 0}#tools .cap:first-child{display:none}#tools .row{margin-top:5px}}
+#toast{pointer-events:none;bottom:auto;top:72px}
+@media(max-width:820px) and (min-height:620px){
+main{height:calc(100dvh - 58px);display:flex;flex-direction:column}
+#stage{flex:none;height:45dvh;min-height:290px}
+aside:last-child{flex:1;min-height:0;overflow:auto}
+}
 </style>
 <header><svg width="30" height="34" viewBox="0 0 30 34" fill="none" stroke="#6ce9c3" stroke-width="1.6"><path d="M15 2 28 10V24L15 32 2 24V10Z M15 2 2 24H28Z M2 10 15 32 28 10Z"/></svg><strong>Alleluia</strong><b>Visual Library</b><div class="space"></div><button id="library" class="mobile" title="Library">Library</button><button id="export" title="Export JSON" data-icon="download"><span>Export</span></button><button id="save" class="primary" data-icon="save"> Save copy</button></header>
 <main>
@@ -14,13 +35,38 @@
 <button class="full" id="import" data-icon="upload"> Import JSON</button><input type="file" accept=".json,application/json" hidden id="file"></aside>
 <section id="stage"><canvas id="view" aria-label="3D structure. Drag to rotate or tap a triangle to edit."></canvas>
 <div class="title"><h1 id="name">Loading Three.js…</h1><small id="stats"></small></div>
-<div class="dock"><p>Drag to rotate · Tap a face to edit</p><nav>
+<div class="dock"><p id="hint">Drag to rotate · Tap a face to edit</p><nav>
 <button id="minus" title="Zoom out" data-icon="minus"></button><button id="plus" title="Zoom in" data-icon="plus"></button><button id="reset" title="Reset view" data-icon="reset"></button><i></i>
 <button id="explode" title="Separate faces" data-icon="explode"></button><button id="labels" title="Object labels">Aa</button><button id="expand" title="Full screen" data-icon="expand"></button></nav></div></section>
 <aside><h2>Face inspector</h2><div class="row"><button id="prev" title="Previous face">‹</button><select id="faces" aria-label="Select face"></select><button id="next" title="Next face">›</button></div>
+<div class="tabs"><button class="on" data-panel="details">Face</button><button data-panel="tools">Transform</button><button data-panel="paint">Colour</button></div>
+<section id="tools" hidden>
+<div class="cap">Edit geometry</div>
+<div class="row"><button id="manual" class="space">Drag face</button><button id="undo">↶ Undo</button></div>
+<p>Drag a triangle on the canvas. Drag empty space to rotate. Shared corners move together.</p>
+<table><thead><tr><th>Face</th><th>−</th><th>Step</th><th>+</th></tr></thead><tbody id="steps"></tbody></table>
+<p>Move along model axes. Turn rotates around the viewing direction. Size changes by a percentage.</p>
+<hr><div class="cap">Transform across structures</div>
+<label>From<select id="source"></select></label><select id="part" aria-label="Source face"></select>
+<p id="summary"></p>
+<label>Action<select id="action"></select></label>
+<p id="meaning"></p><button id="run" class="full primary">Add face</button>
+<details id="custom"><summary>Define a transformation</summary>
+<form id="rule"><input id="ruleName" required maxlength="40" placeholder="Name, e.g. Parallel">
+<textarea id="definition" required maxlength="240" placeholder="What does it mean in your model?"></textarea>
+<select id="effect" aria-label="Operation"></select>
+<input id="tint" aria-label="Result colour" type="color" value="#ae86ff">
+<p>The rule sets the action and colour. Your definition explains its meaning.</p>
+<button class="full">Save transformation</button></form></details>
+<div id="buttons"></div><p id="history"></p>
+</section>
+<section id="paint" hidden>
+<div id="palette"></div><button class="full" id="unpaint" style="margin:16px 0 8px">Use base colour on face</button><button class="full" id="clearStyle">Reset colours</button>
+<p>Colours and background travel with each saved structure.</p></section>
+<section id="details">
 <svg id="diagram" viewBox="0 0 230 110"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3 0 6Z" fill="#69e4c1"/></marker></defs><g fill="none" stroke="#69e4c1" stroke-width="1.6" marker-end="url(#arrow)"><path d="M48 74L100 35"/><path d="M130 35L182 74"/><path d="M52 84H178" stroke-dasharray="4 3"/></g><g id="dots" text-anchor="middle" font-family="monospace" fill="#dffff6"></g></svg>
 <div class="cap">Objects</div><div id="objects"></div><div class="cap">Morphisms</div><div id="arrows"></div><p>Shared vertices and arrows update across faces. The dashed arrow is the proposed composite.</p>
-<button id="update" class="primary full">Save to library</button><p id="status"></p><button hidden id="remove" class="full">Delete saved copy</button></aside></main>
+</section><button id="update" class="primary full">Save to library</button><p id="status"></p><button hidden id="remove" class="full">Delete saved copy</button></aside></main>
 <dialog><form id="form"><h2 id="heading"></h2><input id="title" required maxlength="70" placeholder="Structure name"><div id="choices"><div class="cap">Starting shape</div><select id="shape"></select></div><p id="note"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary space" id="confirm">Create</button></div></form></dialog><div id="toast" hidden></div>
-<script type="module" src="./studio.js"></script>
+<script type="module" src="./studio.js?v=2"></script>
 </html>
