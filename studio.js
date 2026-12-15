@@ -141,7 +141,7 @@ function clean(m){
  if(!m||!Object.hasOwn(shapes,m.shape)||typeof m.title!=='string'||!m.title.trim()||m.title.length>70)throw Error()
  if(m.added!==undefined&&(!Array.isArray(m.added)||m.added.length>250))throw Error()
  const g=build(m),out={shape:m.shape,title:m.title,objects:{},arrows:{},palette:{},points:g.vertices.map(v=>v.toArray()),added:(m.added||[]).map(a=>({at:a.at,...(a.ids?{ids:a.ids.slice()}:{}),note:String(a.note||'').slice(0,430)}))}
- out.notes=readNotes(m,g);out.names={}
+ out.paths=readPaths(m,g);out.notes=readNotes(m,g);out.names={}
  for(let i=0;i<g.faces.length;i++){
   const v=m.names?.[i]
   if(v!==undefined){if(typeof v!=='string'||v.length>120)throw Error();out.names[i]=v}
@@ -198,8 +198,10 @@ function draw(canvas,g,thumb=false,style=model.palette){
  }).sort((a,b)=>a.z-b.z)
  const front=[],nodes=new Map()
  for(const f of faces){
+  if(!thumb&&isolated&&!marks.has(f.i))continue
+  c.globalAlpha=!thumb&&marks.size&&!marks.has(f.i)?.30:1
   const {points:p,n,tri,i}=f,active=!thumb&&i===selected
-  const back=g.faces.length>1&&n.z<0
+  const back=g.faces.length>1&&n.z<0&&(thumb||!isolated)
   const path=new Path2D()
   p.forEach(({x,y},j)=>j?path.lineTo(x,y):path.moveTo(x,y));path.closePath()
   const light=Math.max(0,n.dot(V(-.48,.72,.50)))
@@ -224,10 +226,11 @@ function draw(canvas,g,thumb=false,style=model.palette){
    p.forEach((v,j)=>nodes.set(split?i+'-'+j:tri[j],{v,j:tri[j]}))
   }
  }
+ c.globalAlpha=1
  for(const {v:{x,y},j} of nodes.values()){
   c.beginPath();c.arc(x,y,thumb?1.4:g.vertices.length>60?2.2:4,0,7)
   c.fillStyle='#dafffa';c.shadowColor='#69ffed';c.shadowBlur=thumb?0:g.vertices.length>60?3:10;c.fill();c.shadowBlur=0
-  if(!thumb&&labels){
+  if(!thumb&&labels&&(!isolated||!marks.size||Array.from(marks).some(i=>g.faces[i].includes(j)))){
    c.font='bold 13px system-ui';c.textAlign='center';c.lineWidth=4;c.strokeStyle='#081624'
    const s=model.objects[j]||letter(j)
    c.strokeText(s,x,y-10,128);c.fillText(s,x,y-10,128)
@@ -235,6 +238,7 @@ function draw(canvas,g,thumb=false,style=model.palette){
  }
  if(!thumb){
   hit=front.reverse()
+  overlay(c,faces)
   if(inBuild()&&!split)markHandles(c,g.vertices,scale,center,q)
  }
 }
@@ -247,7 +251,7 @@ function focusFace(){
  rot=g.faces.length===1?new T.Quaternion():new T.Quaternion().setFromUnitVectors(mid.normalize(),V(0,0,1))
 }
 function inspect(){
- subjects();classifyView();buildFields()
+ focusUI();routeUI();subjects();classifyView();buildFields()
  $('faces').value=selected
  const tri=mesh.faces[selected]; refreshTools()
  $('dots').innerHTML=tri.map((j,i)=>{
@@ -275,7 +279,7 @@ function stats(){
  $('faces').replaceChildren(...g.faces.map((_,i)=>new Option((i+1)+' / '+g.faces.length+' · '+(model.names[i]||'Face '+(i+1)),i)))
 }
 function load(m,index=-1){
- document.querySelector('aside:last-child').scrollTop=0;moving=null;model=clean(m);current=index;dirty=false;zoom=1;rot=initial();split=false;$('explode').classList.remove('on')
+ document.querySelector('aside:last-child').scrollTop=0;moving=null;resetFocus();routeId=0;model=clean(m);current=index;dirty=false;zoom=1;rot=initial();split=false;$('explode').classList.remove('on')
  $('drawer').classList.remove('open')
  const g=mesh=build(model)
  snapshots=[]; fit();stats();mode(false);$('source').value='-1';sources()
@@ -362,6 +366,8 @@ canvas.onpointerup=e=>{
  if(moving!==null){moving=null;return}
  if(moved)return
  const face=pick(e)
+ if(tracing()){tapPath(e,face);return}
+ if(focusing()&&face){selected=face.i;toggleMark(selected);inspect();return}
  if(face){selected=face.i;inspect();if(document.fullscreenElement)document.exitFullscreen()}
 }
 for(const shape of Object.keys(shapes))$('shape').add(new Option(shape,shape))
@@ -452,7 +458,8 @@ for(const b of document.querySelectorAll('[data-panel]'))b.onclick=()=>{
  }
  if(b.dataset.panel!=='tools')mode(false)
  else sources()
- if(inBuild()&&split)$('explode').click()
+ if((inBuild()||tracing())&&split)$('explode').click()
+ if(inBuild())resetFocus()
  inspect();switchView(plane)
 }
 function changePoints(fn){
@@ -631,7 +638,7 @@ const projection=()=>new T.Quaternion().setFromEuler(new T.Euler(plane==='XZ'?Ma
 function switchView(next){
  plane=next
  for(const b of document.querySelectorAll('[data-view]'))b.classList.toggle('on',b.dataset.view===plane)
- $('hint').textContent=inBuild()?'Drag corners · Tap a face':plane==='3D'?(manual?'Drag face · Drag outside to rotate':'Drag to rotate · Tap a face'):'2D projection · Pick overlapping faces below'
+ $('hint').textContent=tracing()?(route()?'Tap objects or faces to add stops':'Create a path below'):focusing()?'Tap faces to highlight together':inBuild()?'Drag corners · Tap a face':plane==='3D'?(manual?'Drag face · Drag outside to rotate':'Drag to rotate · Tap a face'):'2D projection · Pick overlapping faces below'
  render()
 }
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>switchView(b.dataset.view)
@@ -768,6 +775,160 @@ $('filter').oninput=()=>{
  for(const tile of $('templates').children)tile.hidden=!tile.textContent.toLowerCase().includes($('filter').value.toLowerCase())
 }
 
+const inks=['#ffac31','#fa68ce','#6effbe','#90a6ff','#fff384','#ff735a']
+let routeId=0,targets=new Map(),isolated=false
+const marks=new Set()
+const tracing=()=>!$('routes').hidden
+const focusing=()=>!$('focus').hidden
+const route=()=>model.paths[routeId]
+const stopName=k=>k[0]==='v'?letter(+k.slice(1))+(model.objects[+k.slice(1)]?' · '+model.objects[+k.slice(1)]:''):'Face '+(+k.slice(1)+1)+(model.names[+k.slice(1)]?' · '+model.names[+k.slice(1)]:'')
+function readPaths(m,g){
+ if(m.paths===undefined)return []
+ if(!Array.isArray(m.paths)||m.paths.length>100)throw Error()
+ return m.paths.map(p=>{
+  if(!p||typeof p.name!=='string'||p.name.length>80||!hex(p.color)||!Array.isArray(p.stops)||p.stops.length>500||typeof p.note!=='string'||p.note.length>5000)throw Error()
+  for(const k of p.stops)if(typeof k!=='string'||!/^[vf](0|[1-9]\d*)$/.test(k)||+k.slice(1)>=(k[0]==='v'?g.vertices.length:g.faces.length))throw Error()
+  return {name:p.name,color:p.color,visible:p.visible!==false,note:p.note,stops:p.stops.slice()}
+ })
+}
+function resetFocus(){marks.clear();isolated=false}
+function focusUI(){
+ for(const i of marks)if(!mesh.faces[i])marks.delete(i)
+ if(!marks.size)isolated=false
+ $('mark').textContent=(marks.has(selected)?'Unmark':'Mark')+' face '+(selected+1)
+ $('reveal').hidden=!isolated;$('isolate').disabled=!marks.size
+ $('isolate').textContent=isolated?'Show all':'Isolate ('+marks.size+')'
+ $('marked').replaceChildren()
+ for(const i of marks){
+  const b=document.createElement('button')
+  b.textContent='×  '+stopName('f'+i);b.style.borderColor=inks[i%inks.length]
+  b.onclick=()=>toggleMark(i);$('marked').append(b)
+ }
+}
+function toggleMark(i){
+ if(marks.has(i))marks.delete(i);else marks.add(i)
+ focusUI();render()
+}
+$('mark').onclick=()=>toggleMark(selected)
+$('isolate').onclick=()=>{isolated=!isolated;focusUI();render()}
+$('clearMarks').onclick=()=>{resetFocus();focusUI();render()}
+function routeUI(){
+ if(!tracing())return
+ routeId=Math.max(0,Math.min(model.paths.length-1,routeId))
+ const r=route(),menu=$('route'),stop=$('stop'),last=stop.value
+ menu.replaceChildren(...model.paths.map((p,i)=>new Option(p.name||'Path '+(i+1),i)))
+ menu.value=String(routeId);menu.disabled=!r
+ $('editor').hidden=!r;$('start').hidden=!!r
+ $('legend').replaceChildren()
+ model.paths.forEach((p,i)=>{
+  const label=document.createElement('label'),box=document.createElement('input'),s=document.createElement('span')
+  box.type='checkbox';box.checked=p.visible;box.style.accentColor=p.color
+  box.onchange=()=>{remember();p.visible=box.checked;changed()}
+  s.style.color=p.color;s.textContent=(p.name||'Path '+(i+1))+' · '+p.stops.length+' stops'
+  label.append(box,s);$('legend').append(label)
+ })
+ if(!r)return
+ $('ink').value=r.color;$('routeName').value=r.name;$('routeNote').value=r.note
+ const keys=[...mesh.vertices.map((_,i)=>'v'+i),...mesh.faces.map((_,i)=>'f'+i)]
+ stop.replaceChildren(...keys.map(k=>new Option(stopName(k),k)))
+ if(keys.includes(last))stop.value=last
+ $('itinerary').replaceChildren()
+ r.stops.forEach((k,i)=>{
+  const item=document.createElement('li'),b=document.createElement('button')
+  b.textContent='×';b.title='Remove stop '+(i+1)
+  b.onclick=()=>{remember();r.stops.splice(i,1);routeUI();changed()}
+  item.append(stopName(k),b);$('itinerary').append(item)
+ })
+}
+function createRoute(copy){
+ if(model.paths.length>=100)return toast('Maximum of 100 paths')
+ remember()
+ const i=model.paths.length
+ model.paths.push({name:copy?(route().name+' copy').slice(0,80):'Path '+(i+1),color:inks[i%inks.length],visible:true,stops:copy?route().stops.slice():[],note:copy?route().note:''})
+ routeId=i;routeUI();changed();switchView(plane);$('routeName').select()
+}
+function addStop(k){
+ const r=route()
+ if(!r)return toast('Create a path first')
+ if(r.stops.length>=500)return toast('Maximum of 500 stops')
+ if(r.stops.at(-1)===k)return toast('Choose a different next stop')
+ remember();r.stops.push(k);r.visible=true;routeUI();changed()
+}
+$('newRoute').onclick=()=>createRoute(false)
+$('duplicate').onclick=()=>createRoute(true)
+$('append').onclick=()=>addStop($('stop').value)
+$('reverse').onclick=()=>{remember();route().stops.reverse();routeUI();changed()}
+$('route').onchange=e=>{routeId=+e.target.value;routeUI();render()}
+$('deleteRoute').onclick=()=>{
+ if(confirm('Delete this path?')){remember();model.paths.splice(routeId,1);routeUI();changed();switchView(plane)}
+}
+for(const [id,k] of [['routeName','name'],['routeNote','note'],['ink','color']]){
+ $(id).onfocus=remember
+ $(id).oninput=e=>{route()[k]=e.target.value;changed()}
+ $(id).onchange=routeUI
+}
+function tapPath(e,face){
+ const r=canvas.getBoundingClientRect()
+ let best=17,key
+ for(const [k,p] of targets)if(k[0]==='v'){
+  const d=Math.hypot(p.x+r.left-e.clientX,p.y+r.top-e.clientY)
+  if(d<best){key=k;best=d}
+ }
+ if(key||face)addStop(key||'f'+face.i)
+}
+// Paths reference object and panel IDs independently of the morphism table.
+// Separate repeated traversals of each unordered pair into screen-space lanes.
+function overlay(c,faces){
+ targets.clear()
+ const active=faces.filter(f=>!isolated||marks.has(f.i))
+ c.save()
+ for(const f of active){
+  const mid=f.points.reduce((p,v)=>p.add(v),V()).divideScalar(3)
+  targets.set('f'+f.i,mid)
+  f.tri.forEach((j,k)=>targets.set('v'+j,f.points[k]))
+  if(labels&&model.names[f.i]&&(f.n.z>=0||isolated)){
+   c.font='bold 12px system-ui';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#081624';c.fillStyle='#ffffff'
+   c.strokeText(model.names[f.i],mid.x,mid.y-9,116);c.fillText(model.names[f.i],mid.x,mid.y-9,116)
+  }
+  if(marks.has(f.i)){
+   const colour=inks[f.i%inks.length]
+   c.beginPath();f.points.forEach(({x,y},i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath()
+   c.fillStyle=colour+'66';c.fill();c.strokeStyle=colour;c.lineWidth=3;c.stroke()
+   c.font='bold 13px system-ui';c.textAlign='center';c.strokeStyle='#081624';c.fillStyle='white'
+   c.strokeText(f.i+1,mid.x,mid.y+4);c.fillText(f.i+1,mid.x,mid.y+4)
+  }
+ }
+ const lanes=new Map()
+ for(const p of model.paths){
+  if(!p.visible)continue
+  for(let i=1;i<p.stops.length;i++){
+   const a=p.stops[i-1],b=p.stops[i],u=targets.get(a),v=targets.get(b)
+   if(!u||!v)continue
+   const key=[a,b].sort().join(':'),j=lanes.get(key)||0
+   lanes.set(key,j+1)
+   const dx=v.x-u.x,dy=v.y-u.y,len=Math.hypot(dx,dy)
+   if(len<1)continue
+   const bend=(a<b?1:-1)*(j%2?-1:1)*(Math.min(26,len*.25)+Math.floor(j/2)*21)
+   const x=(u.x+v.x)/2-dy/len*bend,y=(u.y+v.y)/2+dx/len*bend
+   c.beginPath();c.moveTo(u.x,u.y);c.quadraticCurveTo(x,y,v.x,v.y)
+   c.strokeStyle='#07121f';c.lineWidth=5.5;c.stroke();c.strokeStyle=p.color;c.lineWidth=3;c.stroke()
+   c.save();c.translate((u.x+v.x+2*x)/4,(u.y+v.y+2*y)/4);c.rotate(Math.atan2(dy,dx))
+   c.beginPath();c.moveTo(8,0);c.lineTo(-5,-6);c.lineTo(-5,6);c.closePath()
+   c.lineWidth=1;c.strokeStyle='#07121f';c.stroke();c.fillStyle=p.color;c.fill();c.restore()
+  }
+ }
+ for(const p of model.paths){
+  if(!p.visible)continue
+  for(const k of new Set(p.stops)){
+   const v=targets.get(k)
+   if(!v)continue
+   c.beginPath();c.arc(v.x,v.y,4.5,0,tau);c.fillStyle=p.color;c.fill();c.strokeStyle='#07121f';c.lineWidth=1.5;c.stroke()
+  }
+ }
+ c.restore()
+}
+
+$('reveal').onclick=()=>$('isolate').click()
 load({shape:'Icosahedron',title:'Icosahedron'})
 new ResizeObserver(()=>{render();library()}).observe($('stage'))
 

@@ -37,6 +37,14 @@ aside:last-child{flex:1;min-height:0;overflow:auto}
 #third{margin:8px 0}#filter{margin-bottom:8px}#proper{display:block;margin-bottom:4px}#builder .row{gap:4px}
 #builder button{padding:10px 8px}
 @media(max-width:820px){#views{top:65px}#views button{padding:6px 10px}.dock p{font-size:11px}.title{top:8px}.tabs button{padding:7px 3px}}
+#routes,#focus{margin:14px 0}#ink{width:48px;flex:none}#marked button{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;margin:9px 0}
+#legend input{width:19px;height:19px;flex:none}#legend span{font:inherit;text-align:left;overflow-wrap:anywhere}
+#itinerary{padding-left:27px;max-height:225px;overflow:auto}#itinerary li{overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:6px 0;min-height:45px}
+#itinerary button{float:right;padding:6px 10px}#deleteRoute{margin-top:8px;color:#ffacae}
+.tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+.tabs button{grid-column:span 2}
+.tabs button:nth-last-child(-n+2){grid-column:span 3;color:var(--mint)}
+#reveal{position:absolute;right:8px;top:8px;z-index:2;background:#184b46}
 </style>
 <header><svg width="30" height="34" viewBox="0 0 30 34" fill="none" stroke="#6ce9c3" stroke-width="1.6"><path d="M15 2 28 10V24L15 32 2 24V10Z M15 2 2 24H28Z M2 10 15 32 28 10Z"/></svg><strong>Alleluia</strong><b>Visual Library</b><div class="space"></div><button id="library" class="mobile" title="Library">Library</button><button id="export" title="Export JSON" data-icon="download"><span>Export</span></button><button id="save" class="primary" data-icon="save"> Save copy</button></header>
 <main>
@@ -45,11 +53,34 @@ aside:last-child{flex:1;min-height:0;overflow:auto}
 <button class="full" id="import" data-icon="upload"> Import JSON</button><hr><div class="cap">31 templates</div><input id="filter" type="search" placeholder="Find a shape" aria-label="Search library"><div id="templates"></div><input type="file" accept=".json,application/json" hidden id="file"></aside>
 <section id="stage"><canvas id="view" aria-label="3D structure. Drag to rotate or tap a triangle to edit."></canvas>
 <div class="title"><h1 id="name">Loading Three.js…</h1><small id="stats"></small></div>
-<div id="views"><button data-view="3D" class="on">3D</button><button data-view="XY">2D · XY</button><button data-view="XZ">XZ</button><button data-view="YZ">YZ</button></div><div class="dock"><p id="hint">Drag to rotate · Tap a face to edit</p><nav>
+<button id="reveal" hidden>Show all</button><div id="views"><button data-view="3D" class="on">3D</button><button data-view="XY">2D · XY</button><button data-view="XZ">XZ</button><button data-view="YZ">YZ</button></div><div class="dock"><p id="hint">Drag to rotate · Tap a face to edit</p><nav>
 <button id="minus" title="Zoom out" data-icon="minus"></button><button id="plus" title="Zoom in" data-icon="plus"></button><button id="reset" title="Reset view" data-icon="reset"></button><i></i>
 <button id="explode" title="Separate faces" data-icon="explode"></button><button id="labels" title="Object labels">Aa</button><button id="expand" title="Full screen" data-icon="expand"></button></nav></div></section>
 <aside><h2>Face inspector</h2><div class="row"><button id="prev" title="Previous face">‹</button><select id="faces" aria-label="Select face"></select><button id="next" title="Next face">›</button></div>
-<div class="tabs"><button class="on" data-panel="details">Face</button><button data-panel="tools">Transform</button><button data-panel="paint">Colour</button><button data-panel="builder">Build</button><button data-panel="notes">Notes</button><button data-panel="math">Math</button></div>
+<div class="tabs"><button class="on" data-panel="details">Face</button><button data-panel="tools">Transform</button><button data-panel="paint">Colour</button><button data-panel="builder">Build</button><button data-panel="notes">Notes</button><button data-panel="math">Math</button><button data-panel="routes">Paths</button><button data-panel="focus">Highlight</button></div>
+<section id="routes" hidden>
+<div class="row"><select id="route" aria-label="Path"></select><button id="newRoute">+ Path</button></div>
+<div id="editor">
+<label><input id="routeName" maxlength="80" placeholder="Path name" aria-label="Path name"><input id="ink" type="color" aria-label="Path colour"></label>
+<p>Tap corners or face centres in order. Or choose any object or face below. Paths can cross categories without adding arrows.</p>
+<div class="row"><select id="stop" aria-label="Next stop"></select><button id="append">Add</button></div>
+<ol id="itinerary"></ol>
+<div class="row"><button id="reverse" class="space">Reverse</button><button id="duplicate" class="space">Duplicate</button></div>
+<label for="routeNote">What moves along this path?</label><textarea id="routeNote" maxlength="5000" placeholder="e.g. A suitcase changes hands here…"></textarea>
+<button id="deleteRoute" class="full">Delete path</button>
+</div>
+<p id="start">Create a path, then tap objects or faces to chart a journey. Duplicate it to compare parallel flows.</p>
+<div class="cap">Visible paths</div><div id="legend"></div>
+<p>Use Save below to keep these paths in the structure.</p>
+</section>
+<section id="focus" hidden>
+<p>Tap triangles to mark several categories, or choose a face above and mark it here.</p>
+<button id="mark" class="full">Mark selected face</button>
+<div id="marked"></div>
+<div class="row"><button id="isolate" class="primary space">Isolate</button><button id="clearMarks">Clear</button></div>
+<p>Isolation shows only marked panels and path segments between visible stops. Use Separate faces on the canvas to spread them apart. Highlights are temporary.</p>
+</section>
+
 <section hidden id="builder">
 <div class="row"><button id="fresh" class="space">Start with a triangle</button><button id="back">Undo</button></div>
 <p>Drag a corner to reshape it. Rotate from empty space or use the 2D planes to set depth.</p>
@@ -106,6 +137,6 @@ aside:last-child{flex:1;min-height:0;overflow:auto}
 <div class="cap">Objects</div><div id="objects"></div><div class="cap">Morphisms</div><div id="arrows"></div><p>Shared vertices and arrows update across faces. The dashed arrow is the proposed composite.</p>
 </section><button id="update" class="primary full">Save to library</button><p id="status"></p><button hidden id="remove" class="full">Delete saved copy</button></aside></main>
 <dialog><form id="form"><h2 id="heading"></h2><input id="title" required maxlength="70" placeholder="Structure name"><div id="choices"><div class="cap">Starting shape</div><select id="shape"></select></div><p id="note"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary space" id="confirm">Create</button></div></form></dialog><div id="toast" hidden></div>
-<script type="module" src="./studio.js?v=3"></script>
+<script type="module" src="./studio.js?v=4"></script>
 </html>
 
