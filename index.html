@@ -20,26 +20,64 @@ textarea{background:#171e29;border:1px solid #323b49;color:white;font:inherit;mi
 #stage.light .title h1,#stage.light .title small,#stage.light .dock p{color:#121826}
 #stage.light .dock p,.title h1,.title small,.dock p{text-shadow:0 0 6px var(--bg,#090e17)}
 #tools hr{margin:14px 0}#tools .cap{margin:15px 0 10px}#tools p{margin:9px 0}
-@media(max-width:820px){#stage{height:49dvh;min-height:330px}aside:last-child{padding-top:10px}aside:last-child h2{display:none}.tabs{margin:9px 0}#tools .cap:first-child{display:none}#tools .row{margin-top:5px}}
+@media(max-width:820px){#stage{height:49dvh;min-height:330px}aside:last-child{padding-top:10px}aside:last-child>h2{display:none}.tabs{margin:9px 0}#tools .cap:first-child{display:none}#tools .row{margin-top:5px}}
 #toast{pointer-events:none;bottom:auto;top:72px}
 @media(max-width:820px) and (min-height:620px){
 main{height:calc(100dvh - 58px);display:flex;flex-direction:column}
 #stage{flex:none;height:45dvh;min-height:290px}
 aside:last-child{flex:1;min-height:0;overflow:auto}
 }
+[hidden]{display:none!important}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr)}
+#views{position:absolute;top:81px;left:50%;transform:translateX(-50%);display:flex;padding:3px;border:1px solid #374355;border-radius:10px;background:#121b27}
+#views button{padding:7px 11px;background:transparent;border:none;font-size:13px}
+#views .on{background:#225346;color:#87ffdf}
+#prose{height:190px;resize:vertical;line-height:1.55}#invariants{color:var(--mint);white-space:pre-wrap}
+#builder,#notes,#math{margin-bottom:18px}.coords{display:flex;gap:5px}.coords label{display:block;min-width:0;color:var(--dim)}.coords input{padding:10px 4px}
+#third{margin:8px 0}#filter{margin-bottom:8px}#proper{display:block;margin-bottom:4px}#builder .row{gap:4px}
+#builder button{padding:10px 8px}
+@media(max-width:820px){#views{top:65px}#views button{padding:6px 10px}.dock p{font-size:11px}.title{top:8px}.tabs button{padding:7px 3px}}
 </style>
 <header><svg width="30" height="34" viewBox="0 0 30 34" fill="none" stroke="#6ce9c3" stroke-width="1.6"><path d="M15 2 28 10V24L15 32 2 24V10Z M15 2 2 24H28Z M2 10 15 32 28 10Z"/></svg><strong>Alleluia</strong><b>Visual Library</b><div class="space"></div><button id="library" class="mobile" title="Library">Library</button><button id="export" title="Export JSON" data-icon="download"><span>Export</span></button><button id="save" class="primary" data-icon="save"> Save copy</button></header>
 <main>
 <aside id="drawer"><h2>Library</h2><button class="full" id="create" data-icon="plus"> New structure</button>
-<div class="cap">Templates</div><div id="templates"></div><hr><div class="cap">Saved on this device</div><div id="saved"></div>
-<button class="full" id="import" data-icon="upload"> Import JSON</button><input type="file" accept=".json,application/json" hidden id="file"></aside>
+<div class="cap">Saved on this device</div><div id="saved"></div>
+<button class="full" id="import" data-icon="upload"> Import JSON</button><hr><div class="cap">31 templates</div><input id="filter" type="search" placeholder="Find a shape" aria-label="Search library"><div id="templates"></div><input type="file" accept=".json,application/json" hidden id="file"></aside>
 <section id="stage"><canvas id="view" aria-label="3D structure. Drag to rotate or tap a triangle to edit."></canvas>
 <div class="title"><h1 id="name">Loading Three.js…</h1><small id="stats"></small></div>
-<div class="dock"><p id="hint">Drag to rotate · Tap a face to edit</p><nav>
+<div id="views"><button data-view="3D" class="on">3D</button><button data-view="XY">2D · XY</button><button data-view="XZ">XZ</button><button data-view="YZ">YZ</button></div><div class="dock"><p id="hint">Drag to rotate · Tap a face to edit</p><nav>
 <button id="minus" title="Zoom out" data-icon="minus"></button><button id="plus" title="Zoom in" data-icon="plus"></button><button id="reset" title="Reset view" data-icon="reset"></button><i></i>
 <button id="explode" title="Separate faces" data-icon="explode"></button><button id="labels" title="Object labels">Aa</button><button id="expand" title="Full screen" data-icon="expand"></button></nav></div></section>
 <aside><h2>Face inspector</h2><div class="row"><button id="prev" title="Previous face">‹</button><select id="faces" aria-label="Select face"></select><button id="next" title="Next face">›</button></div>
-<div class="tabs"><button class="on" data-panel="details">Face</button><button data-panel="tools">Transform</button><button data-panel="paint">Colour</button></div>
+<div class="tabs"><button class="on" data-panel="details">Face</button><button data-panel="tools">Transform</button><button data-panel="paint">Colour</button><button data-panel="builder">Build</button><button data-panel="notes">Notes</button><button data-panel="math">Math</button></div>
+<section hidden id="builder">
+<div class="row"><button id="fresh" class="space">Start with a triangle</button><button id="back">Undo</button></div>
+<p>Drag a corner to reshape it. Rotate from empty space or use the 2D planes to set depth.</p>
+<div class="cap">Move one object</div><select id="corner" aria-label="Corner"></select>
+<div class="coords" id="coords"></div><button class="full" id="moveOne">Set coordinates</button>
+<div class="cap">Build a triangle</div>
+<p>Choose two objects for an edge. Add a new tip or connect an existing point to close a gap.</p>
+<div class="row"><select id="first" aria-label="First corner"></select><select id="second" aria-label="Second corner"></select></div>
+<select id="third" aria-label="Third corner"></select>
+<div class="coords" id="tip"></div>
+<button id="grow" class="primary full">Add triangle</button>
+<p>Tap a face to use its first edge. Shared corners move together.</p>
+</section>
+<section hidden id="notes">
+<select id="subject" aria-label="Note target"></select>
+<label for="noteName">Name</label><input id="noteName" maxlength="120">
+<label for="prose">Text</label><textarea id="prose" placeholder="Add a description, evidence or interpretation…"></textarea>
+<p id="count"></p><p>Notes are part of the structure. Save below to keep changes on this device.</p>
+</section>
+<section hidden id="math">
+<div class="cap">Starting shape</div><h2 id="proper"></h2><p id="family"></p>
+<b id="invariants"></b><p id="description"></p><p id="notice"></p>
+<div class="cap">Euler characteristic</div><p id="euler"></p>
+<details open><summary>Reading π₁ and π₂</summary><p>π₁ measures based loops up to continuous deformation. π₂ uses maps from a sphere instead. 0 is the trivial group. ℤ denotes the integers.</p>
+<p>Compare the surface of a cube with a torus. A filled cube would have both groups trivial. The surface here is triangulated, so a square counts as two panels.</p></details>
+<details><summary>Topos viewpoint</summary><p>For this surface X, Sh(X) is the topos of sheaves of sets on its open subsets. Local data must agree on overlaps to glue. The groups above describe X. They do not fully classify its sheaf topos.</p></details>
+</section>
+
 <section id="tools" hidden>
 <div class="cap">Edit geometry</div>
 <div class="row"><button id="manual" class="space">Drag face</button><button id="undo">↶ Undo</button></div>
@@ -68,5 +106,6 @@ aside:last-child{flex:1;min-height:0;overflow:auto}
 <div class="cap">Objects</div><div id="objects"></div><div class="cap">Morphisms</div><div id="arrows"></div><p>Shared vertices and arrows update across faces. The dashed arrow is the proposed composite.</p>
 </section><button id="update" class="primary full">Save to library</button><p id="status"></p><button hidden id="remove" class="full">Delete saved copy</button></aside></main>
 <dialog><form id="form"><h2 id="heading"></h2><input id="title" required maxlength="70" placeholder="Structure name"><div id="choices"><div class="cap">Starting shape</div><select id="shape"></select></div><p id="note"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary space" id="confirm">Create</button></div></form></dialog><div id="toast" hidden></div>
-<script type="module" src="./studio.js?v=2"></script>
+<script type="module" src="./studio.js?v=3"></script>
 </html>
+

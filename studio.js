@@ -39,6 +39,76 @@ geometry('Icosahedron',new T.IcosahedronGeometry(1))
 const ring=i=>[Math.cos(i*2*Math.PI/15),0,Math.sin(i*2*Math.PI/15)]
 geometry('Bipyramid',flat(Array.from({length:15},(_,i)=>[0,1,0,...ring(i),...ring(i+1),0,-1,0,...ring(i+1),...ring(i)]).flat()))
 geometry('Geodesic sphere',new T.IcosahedronGeometry(1,1))
+// Template topology refers to the triangulated surface, including all triangles.
+const catalog={}
+function classify(id,family,type='sphere',name=id){
+ catalog[id]={family,type,name}
+ shapes[id].sheet=type!=='sphere'
+}
+classify('Triangle','Filled polygon','disk')
+for(const id of ['Tetrahedron','Octahedron','Icosahedron'])classify(id,'Platonic solid')
+classify('Bipyramid','Bipyramid','sphere','Pentadecagonal bipyramid')
+classify('Geodesic sphere','Subdivided icosahedron')
+geometry('Cube',new T.BoxGeometry(1.36,1.36,1.36).toNonIndexed())
+geometry('Dodecahedron',new T.DodecahedronGeometry(1))
+classify('Cube','Platonic solid');classify('Dodecahedron','Platonic solid')
+const tau=2*Math.PI
+function makeSurface(id,family,type,fill){
+ const coords=[]
+ fill((...tri)=>coords.push(...tri.flat()))
+ geometry(id,flat(coords));classify(id,family,type)
+}
+const adjectives={3:'Triangular',4:'Square',5:'Pentagonal',6:'Hexagonal',7:'Heptagonal',8:'Octagonal',10:'Decagonal'}
+for(const [family,sides] of Object.entries({prism:[3,5,6,8,10],pyramid:[4,5,6,7,8],bipyramid:[3,5,6,8],antiprism:[4,5,6]})){
+ for(const n of sides)makeSurface(adjectives[n]+' '+family,family,'sphere',tri=>{
+  const ring=(i,y)=>[Math.cos(tau*i/n),y,Math.sin(tau*i/n)]
+  const bi=family==='bipyramid',apex=family.endsWith('pyramid'),shift=family==='antiprism'?.5:0
+  const low=i=>ring(i,bi?0:-.64),high=i=>ring(i+shift,.64)
+  for(let i=0;i<n;i++){
+   if(bi)tri(low(i),low(i+1),[0,-1.13,0])
+   else if(i>0&&i<n-1)tri(low(0),low(i),low(i+1))
+   if(apex)tri(low(i),low(i+1),[0,1.13,0])
+   else{
+    tri(low(i),low(i+1),high(i));tri(high(i),high(i+1),low(i+1))
+    if(i>0&&i<n-1)tri(high(0),high(i),high(i+1))
+   }
+  }
+ })
+}
+geometry('Torus',new T.TorusGeometry(.8,.31,8,18).toNonIndexed())
+classify('Torus','Closed orientable surface','torus')
+for(const [name,type] of [['Open cylinder','band'],['Annulus','band'],['Möbius strip','mobius'],['Disk','disk'],['Cone','disk']]){
+ makeSurface(name,name==='Möbius strip'?'Non-orientable surface':'Surface with boundary',type,tri=>{
+  function p(i,j){
+   const a=tau*i/24,u=(j-.5)*.78
+   const r=name==='Möbius strip'?.8+u*Math.cos(a/2):name==='Annulus'?.46+.54*j:.95
+   if(name==='Open cylinder')return [r*Math.cos(a),u*1.8,r*Math.sin(a)]
+   return [r*Math.cos(a),r*Math.sin(a),name==='Möbius strip'?u*Math.sin(a/2):0]
+  }
+  for(let i=0;i<24;i++){
+   if(type==='disk')tri(p(i,0),p(i+1,0),[0,0,name==='Cone'?1.5:0])
+   else{tri(p(i,0),p(i,1),p(i+1,0));tri(p(i+1,0),p(i+1,1),p(i,1))}
+  }
+ })
+}
+const groups={
+ sphere:['Sphere S²','0','ℤ','Closed, orientable, genus 0. Every loop contracts. Sphere maps have integer degree.'],
+ torus:['Torus T²','ℤ × ℤ','0','Closed, orientable, genus 1. Two independent winding numbers classify loops.'],
+ disk:['Disk D²','0','0','Contractible, with one boundary circle. '],
+ band:['Annulus S¹ × I','ℤ','0','Two boundary circles. This surface retracts onto a circle.'],
+ mobius:['Möbius strip','ℤ','0','One boundary circle. It retracts onto a circle like an annulus, but is non-orientable.']
+}
+function classifyView(){
+ const meta=catalog[model.shape],custom=model.added.length>0
+ const [space,first,second,description]=groups[meta.type]
+ $('proper').textContent=meta.name
+ $('family').textContent=meta.family+' · '+space
+ $('invariants').textContent=(custom?'Template only · ':'')+'π₁ = '+first+'   ·   π₂ = '+second
+ $('euler').textContent='χ = '+mesh.vertices.length+' − '+mesh.edges.size+' + '+mesh.faces.length+' = '+(mesh.vertices.length-mesh.edges.size+mesh.faces.length)
+ $('description').textContent=description+(model.shape==='Cone'?' Includes the tip without a base cap.':'')
+ $('notice').textContent=custom?'Custom connections. π₁ and π₂ of this assembly are unclassified. χ counts the current mesh.':'For the abstract surface, including triangular panels. Moving vertices or crossing edges does not change connectivity.'
+}
+
 const letter=i=>String.fromCharCode(65+i%26)+ (i<26?'':Math.floor(i/26)+1)
 const initial=()=>new T.Quaternion().setFromEuler(new T.Euler(.29,-.42,.08))
 let rot=initial(),zoom=1,split=false,labels=false,selected=0,model,dirty=false,hit=[],saved=[],timer
@@ -52,7 +122,8 @@ function build(m){
  for(const a of m.added||[]){
   const j=vertices.length
   if(a.at!==null&&(!Number.isInteger(a.at)||a.at<0||a.at>=j))throw Error()
-  const tri=a.at===null?[j,j+1,j+2]:[a.at,j,j+1]
+  if(a.ids!==undefined&&(!Array.isArray(a.ids)||a.ids.length!==3||a.ids.some((v,k)=>!Number.isInteger(v)||v<0||v>j||k>0&&v<=a.ids[k-1])))throw Error()
+  const tri=a.ids|| (a.at===null?[j,j+1,j+2]:[a.at,j,j+1])
   faces.push(tri)
   pairs(tri).forEach(([x,y])=>edges.add(x+'-'+y))
   while(vertices.length<=tri[2])vertices.push(V())
@@ -64,12 +135,17 @@ function build(m){
    vertices[i].fromArray(p)
   })
  }else if(m.added?.length)throw Error()
- return {vertices,faces,edges,base:base.faces.length}
+ return {vertices,faces,edges,base:base.faces.length,sheet:base.sheet}
 }
 function clean(m){
  if(!m||!Object.hasOwn(shapes,m.shape)||typeof m.title!=='string'||!m.title.trim()||m.title.length>70)throw Error()
  if(m.added!==undefined&&(!Array.isArray(m.added)||m.added.length>250))throw Error()
- const g=build(m),out={shape:m.shape,title:m.title,objects:{},arrows:{},palette:{},points:g.vertices.map(v=>v.toArray()),added:(m.added||[]).map(a=>({at:a.at,note:String(a.note||'').slice(0,430)}))}
+ const g=build(m),out={shape:m.shape,title:m.title,objects:{},arrows:{},palette:{},points:g.vertices.map(v=>v.toArray()),added:(m.added||[]).map(a=>({at:a.at,...(a.ids?{ids:a.ids.slice()}:{}),note:String(a.note||'').slice(0,430)}))}
+ out.notes=readNotes(m,g);out.names={}
+ for(let i=0;i<g.faces.length;i++){
+  const v=m.names?.[i]
+  if(v!==undefined){if(typeof v!=='string'||v.length>120)throw Error();out.names[i]=v}
+ }
  for(const k of ['body','edge','background',...g.faces.keys()]){
   if(hex(m.palette?.[k]))out.palette[k]=m.palette[k]
  }
@@ -102,16 +178,16 @@ function draw(canvas,g,thumb=false,style=model.palette){
  }
  const c=canvas.getContext('2d')
  c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h)
- const q=thumb?initial():rot,scale=(thumb?w*.43:Math.min(w*.408,(h-140)*.46)*zoom)/factor
+ const q=thumb?initial():plane==='3D'?rot:projection(),scale=(thumb?w*.43:Math.min(w*.408,(h-(w<550?192:203))*.47)*zoom)/factor
  if(!thumb)scaleNow=scale
- const center=V(w/2,h/2-(thumb?0:6),0)
+ const center=V(w/2,h/2-(thumb?0:-10),0)
  const camera=new T.OrthographicCamera(-1,1,1,-1,.1,10)
  camera.position.z=4;camera.updateMatrixWorld()
  const faces=g.faces.map((tri,i)=>{
   const vs=tri.map(j=>g.vertices[j].clone().sub(bounds.centre).applyQuaternion(q))
   const mid=vs.reduce((s,v)=>s.add(v),V()).divideScalar(3)
   const n=new T.Triangle(...vs).getNormal(V())
-  const sheet=i>=g.base||g.base===1
+  const sheet=g.sheet||i>=g.base||g.base===1
   if(sheet?n.z<0:n.dot(mid.clone().add(bounds.centre.clone().applyQuaternion(q)))<0)n.negate()
   const points=vs.map(v=>{
    if(!thumb&&split)v.multiplyScalar(.72).addScaledVector(mid,.56)
@@ -138,7 +214,7 @@ function draw(canvas,g,thumb=false,style=model.palette){
   c.lineWidth=thumb?.8:active?2:1.35
   c.strokeStyle=back?'#6399bb55':active?'#a6ffe3':thumb?'#8edee9':'#7ddcf1'
   if(style?.edge)c.strokeStyle=style.edge+(back?'66':'ff')
-  if(active){
+  if(active&&!back){
    c.lineWidth=5;c.strokeStyle='#06242c';c.stroke(path)
    c.lineWidth=2.8;c.strokeStyle='#f6ffff'
   }
@@ -149,25 +225,29 @@ function draw(canvas,g,thumb=false,style=model.palette){
   }
  }
  for(const {v:{x,y},j} of nodes.values()){
-  c.beginPath();c.arc(x,y,thumb?1.4:4,0,7)
-  c.fillStyle='#dafffa';c.shadowColor='#69ffed';c.shadowBlur=thumb?0:10;c.fill();c.shadowBlur=0
+  c.beginPath();c.arc(x,y,thumb?1.4:g.vertices.length>60?2.2:4,0,7)
+  c.fillStyle='#dafffa';c.shadowColor='#69ffed';c.shadowBlur=thumb?0:g.vertices.length>60?3:10;c.fill();c.shadowBlur=0
   if(!thumb&&labels){
    c.font='bold 13px system-ui';c.textAlign='center';c.lineWidth=4;c.strokeStyle='#081624'
    const s=model.objects[j]||letter(j)
    c.strokeText(s,x,y-10,128);c.fillText(s,x,y-10,128)
   }
  }
- if(!thumb)hit=front.reverse()
+ if(!thumb){
+  hit=front.reverse()
+  if(inBuild()&&!split)markHandles(c,g.vertices,scale,center,q)
+ }
 }
 function render(){draw($('view'),mesh)}
 function focusFace(){
  const g=mesh,tri=g.faces[selected]
  const mid=new T.Triangle(...tri.map(j=>g.vertices[j])).getNormal(V())
- if(selected>=g.base){rot=new T.Quaternion().setFromUnitVectors(mid,V(0,0,1));return}
+ if(g.sheet||selected>=g.base){rot=new T.Quaternion().setFromUnitVectors(mid,V(0,0,1));return}
  if(mid.dot(g.vertices[tri[0]])<0)mid.negate()
  rot=g.faces.length===1?new T.Quaternion():new T.Quaternion().setFromUnitVectors(mid.normalize(),V(0,0,1))
 }
 function inspect(){
+ subjects();classifyView();buildFields()
  $('faces').value=selected
  const tri=mesh.faces[selected]; refreshTools()
  $('dots').innerHTML=tri.map((j,i)=>{
@@ -192,10 +272,10 @@ function canLeave(){return !dirty||confirm('Discard unsaved changes?')}
 function stats(){
  const g=mesh
  $('stats').textContent=g.vertices.length+' objects  ·  '+g.edges.size+' arrows  ·  '+g.faces.length+(g.faces.length===1?' face':' faces')
- $('faces').replaceChildren(...g.faces.map((_,i)=>new Option('Face '+(i+1)+' of '+g.faces.length,i)))
+ $('faces').replaceChildren(...g.faces.map((_,i)=>new Option((i+1)+' / '+g.faces.length+' · '+(model.names[i]||'Face '+(i+1)),i)))
 }
 function load(m,index=-1){
- document.querySelector('aside:last-child').scrollTop=0;model=clean(m);current=index;dirty=false;zoom=1;rot=initial();split=false;$('explode').classList.remove('on')
+ document.querySelector('aside:last-child').scrollTop=0;moving=null;model=clean(m);current=index;dirty=false;zoom=1;rot=initial();split=false;$('explode').classList.remove('on')
  $('drawer').classList.remove('open')
  const g=mesh=build(model)
  snapshots=[]; fit();stats();mode(false);$('source').value='-1';sources()
@@ -204,7 +284,7 @@ function load(m,index=-1){
  $('update').textContent=index<0?'Save to library':'Update saved structure'
  $('remove').hidden=index<0
  $('status').textContent=index<0?'Save a copy to reuse this structure.':'Saved in this browser.'
- library();inspect()
+ library();inspect();switchView(plane)
 }
 function library(){
  for(const id of ['templates','saved'])$(id).replaceChildren()
@@ -218,7 +298,7 @@ function library(){
   b.onclick=()=>{if(canLeave())load(m,index)}
  }
  Object.keys(shapes).forEach(shape=>tile({shape,title:shape},-1))
- saved.forEach(tile)
+ saved.forEach(tile);$('filter').oninput()
  if(!saved.length)$('saved').innerHTML='<p>Your saved structures will appear here.</p>'
 }
 $('faces').onchange=e=>choose(+e.target.value)
@@ -246,6 +326,8 @@ function pick(e){
 let recorded=false
 canvas.onpointerdown=e=>{
  dragFace=false;recorded=false
+ moving=inBuild()&&!split&&!pointers.size?grab(e):null
+ if(moving!==null){$('corner').value=moving;$('corner').onchange()}
  if(manual&&!pointers.size){
   const face=pick(e)
   if(face){selected=face.i;inspect();dragFace=true}
@@ -259,17 +341,25 @@ canvas.onpointermove=e=>{
  pointers.set(e.pointerId,p)
  if(before){magnify(distance()/before);return}
  if(p.distanceTo(origin)>4)moved=true
+ if(moved&&moving!==null){
+  if(!recorded){remember();recorded=true}
+  const d=V(p.x-last.x,last.y-p.y,0).divideScalar(scaleNow).applyQuaternion((plane==='3D'?rot:projection()).clone().invert())
+  const target=mesh.vertices[moving].clone().add(d)
+  if(target.length()<1e6){place(moving,target);writePoint('coords',target);propose()}
+  return
+ }
  if(moved&&dragFace){
   if(!recorded){remember();recorded=true}
-  const d=V(p.x-last.x,last.y-p.y,0).divideScalar(scaleNow).applyQuaternion(rot.clone().invert())
+  const d=V(p.x-last.x,last.y-p.y,0).divideScalar(scaleNow).applyQuaternion((plane==='3D'?rot:projection()).clone().invert())
   changePoints(v=>v.add(d))
   return
  }
- if(moved){rot.premultiply(new T.Quaternion().setFromEuler(new T.Euler((p.y-last.y)*.009,(p.x-last.x)*.009,0))).normalize();render()}
+ if(moved&&plane==='3D'){rot.premultiply(new T.Quaternion().setFromEuler(new T.Euler((p.y-last.y)*.009,(p.x-last.x)*.009,0))).normalize();render()}
 }
 canvas.onpointercancel=e=>{pointers.delete(e.pointerId);moved=true}
 canvas.onpointerup=e=>{
  pointers.delete(e.pointerId)
+ if(moving!==null){moving=null;return}
  if(moved)return
  const face=pick(e)
  if(face){selected=face.i;inspect();if(document.fullscreenElement)document.exitFullscreen()}
@@ -320,7 +410,7 @@ $('file').onchange=async e=>{
  const f=e.target.files[0];e.target.value=''
  if(!f||!canLeave())return
  try{
-  if(f.size>1000000)throw Error()
+  if(f.size>16000000)throw Error()
   const m=clean(JSON.parse(await f.text()))
   if(persist([...saved,m])){load(m,saved.length-1);toast('Imported a new copy')}
  }catch{toast('Choose a valid Alleluia structure JSON file.')}
@@ -345,7 +435,7 @@ $('undo').onclick=()=>{
  if(!snapshots.length)return
  const s=snapshots.pop()
  ;({model,selected,rot,centre,radius,zoom}=s)
- mesh=build(model);stats();sources();inspect();changed()
+ mesh=build(model);$('name').textContent=model.title;stats();sources();inspect();changed()
 }
 function mode(on){
  manual=on
@@ -354,7 +444,7 @@ function mode(on){
  $('hint').textContent=on?'Drag a face · Drag outside to rotate':'Drag to rotate · Tap a face to edit'
  if(on&&split)$('explode').click()
 }
-$('manual').onclick=()=>mode(!manual)
+$('manual').onclick=()=>{mode(!manual);switchView(plane)}
 $('explode').addEventListener('click',()=>mode(false))
 for(const b of document.querySelectorAll('[data-panel]'))b.onclick=()=>{
  for(const a of document.querySelectorAll('[data-panel]')){
@@ -362,6 +452,8 @@ for(const b of document.querySelectorAll('[data-panel]'))b.onclick=()=>{
  }
  if(b.dataset.panel!=='tools')mode(false)
  else sources()
+ if(inBuild()&&split)$('explode').click()
+ inspect();switchView(plane)
 }
 function changePoints(fn){
  const indices=mesh.faces[selected],points=indices.map(i=>fn(mesh.vertices[i].clone()))
@@ -385,7 +477,7 @@ for(const [name,value] of [['X',.1],['Y',.1],['Z',.1],['Turn °',15],['Size %',1
    remember()
    const delta=sign*Number(input.value)
    const mid=mesh.faces[selected].reduce((s,j)=>s.add(mesh.vertices[j]),V()).divideScalar(3)
-   const axis=V(0,0,1).applyQuaternion(rot.clone().invert())
+   const axis=V(0,0,1).applyQuaternion((plane==='3D'?rot:projection()).clone().invert())
    changePoints(p=>{
     if(name.length===1){p[name.toLowerCase()]+=delta;return p}
     p.sub(mid)
@@ -490,6 +582,12 @@ function applyRule({kind,name,text,tint}){
   model.added.push({at,note:name+' · '+m.title+' / face '+(i+1)+(text?' — '+text:'')})
   t.forEach((v,k)=>{if(dest[k]!==at)model.objects[dest[k]]=m.objects[v]||letter(v)})
   pairs(t).forEach((p,k)=>{model.arrows[pairs(dest)[k].join('-')]=m.arrows[p.join('-')]||''})
+  const next=mesh.faces.length
+  if(m.names[i])model.names[next]=m.names[i]
+  function transfer(from,to){if(m.notes[from])model.notes[to]=m.notes[from]}
+  transfer('f'+i,'f'+next)
+  t.forEach((id,k)=>{if(dest[k]!==at)transfer('o'+id,'o'+dest[k])})
+  pairs(t).forEach((p,k)=>transfer('a'+p.join('-'),'a'+pairs(dest)[k].join('-')))
   mesh=build(model);selected=mesh.faces.length-1
   model.palette[selected]=tint||m.palette[i]||m.palette.body||'#40e5b2'
   fit();rot=new T.Quaternion();stats()
@@ -527,5 +625,149 @@ function refreshTools(){
 }
 showRules()
 
+let plane='3D',handles=[],moving=null
+const inBuild=()=>!$('builder').hidden
+const projection=()=>new T.Quaternion().setFromEuler(new T.Euler(plane==='XZ'?Math.PI/2:0,plane==='YZ'?-Math.PI/2:0,0))
+function switchView(next){
+ plane=next
+ for(const b of document.querySelectorAll('[data-view]'))b.classList.toggle('on',b.dataset.view===plane)
+ $('hint').textContent=inBuild()?'Drag corners · Tap a face':plane==='3D'?(manual?'Drag face · Drag outside to rotate':'Drag to rotate · Tap a face'):'2D projection · Pick overlapping faces below'
+ render()
+}
+for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>switchView(b.dataset.view)
+function words(s){return (s.trim().match(/\S+/gu)||[]).length}
+function readNotes(m,g){
+ const notes={}
+ const keys=['shape',...g.faces.map((_,i)=>'f'+i),...g.vertices.map((_,i)=>'o'+i),...Array.from(g.edges,k=>'a'+k)]
+ for(const k of keys){
+  const value=m.notes?.[k]
+  if(value===undefined)continue
+  if(typeof value!=='string'||words(value)>1000)throw Error()
+  notes[k]=value
+ }
+ return notes
+}
+function subjects(){
+ const tri=mesh.faces[selected],list=$('subject'),old=list.value
+ const rows=[['Whole shape','shape'],['Face '+(selected+1),'f'+selected],
+  ...tri.map(i=>['Object '+letter(i),'o'+i]),...pairs(tri).map(([a,b])=>['Arrow '+letter(a)+' → '+letter(b),'a'+a+'-'+b])]
+ list.replaceChildren(...rows.map(([s,k])=>new Option(s+(model.notes[k]?' •':''),k)))
+ list.value=rows.some(([,k])=>k===old)?old:'f'+selected
+ noteFields()
+}
+function noteField(){
+ const k=$('subject').value
+ return k==='shape'?[model,'title']:[model[{f:'names',a:'arrows',o:'objects'}[k[0]]],k.slice(1)]
+}
+function noteFields(){
+ const [obj,k]=noteField()
+ $('noteName').value=obj[k]||'';$('noteName').maxLength=k==='title'?70:120
+ $('prose').value=model.notes[$('subject').value]||''
+ $('count').textContent=words($('prose').value)+' / 1,000 words'
+}
+$('subject').onchange=noteFields
+for(const id of ['prose','noteName'])$(id).onfocus=remember
+$('prose').oninput=()=>{
+ const k=$('subject').value,s=$('prose').value,n=words(s)
+ if(n>1000){$('prose').value=model.notes[k]||'';toast('Limit of 1,000 words per note');return}
+ model.notes[k]=s;$('count').textContent=n+' / 1,000 words';changed()
+}
+$('noteName').oninput=()=>{
+ const [obj,k]=noteField()
+ obj[k]=$('noteName').value.trim()||(k==='title'?model.shape:'')
+ $('name').textContent=model.title;stats();$('faces').value=selected;changed()
+}
+function coords(id){
+ for(const axis of 'XYZ'){
+  const l=document.createElement('label'),input=document.createElement('input')
+  input.type='number';input.step='any';input.required=true;input.min=-10000;input.max=10000
+  l.textContent=axis;l.append(input);$(id).append(l)
+ }
+}
+coords('coords');coords('tip')
+function writePoint(id,p){
+ const a=p.toArray()
+ $(id).querySelectorAll('input').forEach((el,i)=>el.value=+a[i].toFixed(4))
+}
+function getPoint(id){
+ const fields=[...$(id).querySelectorAll('input')]
+ if(fields.some(el=>!el.reportValidity()))return
+ return V(...fields.map(el=>+el.value))
+}
+function propose(){
+ const a=mesh.vertices[+$('first').value],b=mesh.vertices[+$('second').value]
+ const edge=b.clone().sub(a),mid=a.clone().lerp(b,.5)
+ const outside=mid.clone().sub(centre).projectOnPlane(edge)
+ if(outside.lengthSq()<.001)outside.copy(V(.5,1,.7).projectOnPlane(edge))
+ writePoint('tip',mid.addScaledVector(outside.normalize(),Math.max(.4,edge.length()*.65)).add(V(0,0,.45)))
+}
+function buildFields(j){
+ if(!inBuild())return
+ const tri=mesh.faces[selected]
+ for(const [id,value] of [['first',tri[0]],['second',tri[1]],['third',-1],['corner',j??tri[0]]]){
+  const menu=$(id)
+  menu.replaceChildren(...mesh.vertices.map((_,i)=>new Option(letter(i)+(model.objects[i]?' · '+model.objects[i]:''),i)))
+  if(id==='third')menu.add(new Option('New tip…','-1'),0)
+  menu.value=value
+ }
+ $('tip').hidden=false;propose();$('corner').onchange()
+}
+$('first').onchange=$('second').onchange=propose
+$('third').onchange=()=>$('tip').hidden=$('third').value!=='-1'
+$('corner').onchange=()=>{writePoint('coords',mesh.vertices[+$('corner').value]);render()}
+function place(j,p){
+ mesh.vertices[j].copy(p);model.points[j]=p.toArray();changed()
+}
+$('moveOne').onclick=()=>{
+ const p=getPoint('coords')
+ if(!p)return
+ remember();place(+$('corner').value,p);fit();propose();render()
+}
+$('grow').onclick=()=>{
+ if(model.added.length>=250)return toast('Limit of 250 additional panels')
+ const a=+$('first').value,b=+$('second').value,c=+$('third').value
+ const p=c===-1?getPoint('tip'):mesh.vertices[c]
+ if(!p)return
+ const ids=[a,b,c===-1?mesh.vertices.length:c].sort((x,y)=>x-y)
+ if(new Set(ids).size<3||new T.Triangle(mesh.vertices[a],mesh.vertices[b],p).getArea()<1e-8)return toast('Choose three distinct, non-collinear points')
+ if(mesh.faces.some(t=>t.join()===ids.join()))return toast('That triangle already exists')
+ remember()
+ if(c===-1)model.points.push(p.toArray())
+ model.added.push({at:null,ids,note:'Built by hand'})
+ mesh=build(model);selected=mesh.faces.length-1;fit();stats();parts();inspect();changed()
+}
+$('back').onclick=()=>$('undo').click()
+$('fresh').onclick=()=>{
+ if(canLeave()){load({title:'Freeform',shape:'Triangle'});rot=new T.Quaternion();switchView('3D')}
+}
+function markHandles(c,vs,scale,center,q){
+ handles=vs.map((v,i)=>{
+  const p=v.clone().sub(centre).applyQuaternion(q)
+  return {x:center.x+scale*p.x,y:center.y-scale*p.y,z:p.z,i}
+ }).sort((a,b)=>a.z-b.z)
+ for(const {x,y,i} of handles){
+  const current=i===+$('corner').value
+  c.beginPath();c.arc(x,y,current?9:6,0,tau);c.fillStyle=current?'#ffbb54':'#82f6db';c.fill()
+  c.strokeStyle='#081624';c.lineWidth=2;c.stroke()
+  if(!labels&&mesh.faces[selected].includes(i)){
+   c.fillStyle='#fff';c.textAlign='center';c.font='bold 13px system-ui';c.lineWidth=3
+   c.strokeText(letter(i),x,y-13);c.fillText(letter(i),x,y-13)
+  }
+ }
+}
+function grab(e){
+ const r=canvas.getBoundingClientRect()
+ let best=20,found=null
+ for(const h of handles){
+  const d=Math.hypot(e.clientX-r.left-h.x,e.clientY-r.top-h.y)
+  if(d<=best){found=h.i;best=d}
+ }
+ return found
+}
+$('filter').oninput=()=>{
+ for(const tile of $('templates').children)tile.hidden=!tile.textContent.toLowerCase().includes($('filter').value.toLowerCase())
+}
+
 load({shape:'Icosahedron',title:'Icosahedron'})
 new ResizeObserver(()=>{render();library()}).observe($('stage'))
+
