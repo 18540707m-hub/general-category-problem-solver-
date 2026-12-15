@@ -21,9 +21,20 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
-      - run: mkdir public && cp index.html studio.js public/
+      - name: Check modeling rules and assemble both applications
+        run: |
+          node --test engine/core.test.mjs
+          node --input-type=module --check < engine/app.js
+          node --input-type=module --check < engine/map.js
+          mkdir -p public/engine
+          cp index.html studio.js public/
+          cp engine/{index.html,app.js,core.mjs,map.js,style.css} public/engine/
+          npm install --no-audit --ignore-scripts --prefix deps three@0.170.0
+          cp deps/node_modules/three/build/three.module.js public/engine/
+          cp deps/node_modules/three/LICENSE public/engine/THREE-LICENSE.txt
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
       - id: deploy
         uses: actions/deploy-pages@v4
+

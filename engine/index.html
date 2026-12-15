@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alleluia · Reasoning Studio</title><link rel="stylesheet" href="style.css"></head>
+<body><header><div class="brand"><svg width="33" height="36" viewBox="0 0 32 36" stroke="#71e2c6" fill="none" stroke-width="1.6"><path d="M16 2 30 10V26L16 34 2 26V10Z M16 2 2 26H30Z M2 10 16 34 30 10Z"/></svg>Alleluia</div><span class="alpha">ALPHA</span><div class="spacer"></div><a href="../" target="_blank" rel="noopener">Visual library</a><button id="settings">Methods</button></header>
+<main>
+<div class="title"><div><small>REASONING STUDIO</small><h1 id="heading">Map a problem</h1></div><button id="fresh">＋ New</button></div>
+<div id="layout">
+<aside class="card">
+<nav><button data-tab="write" class="active">Describe</button><button data-tab="review">Review</button><button data-tab="history">Timeline</button></nav>
+<div class="pad" id="write">
+<label>Problem<select id="case"></select></label>
+<input id="name" maxlength="80" aria-label="Problem title" placeholder="Give this problem a short name">
+<label>Your account<textarea id="input" rows="6" maxlength="6000" placeholder="What happened? What do you think it means?"></textarea></label>
+<div class="grid"><label>Importance<select id="weight"><option>Unspecified</option><option>Minor</option><option>Moderate</option><option>Major</option></select></label><label>Feeling, optional<input id="feeling" maxlength="80" placeholder="Your words"></label></div>
+<label>First perspective<select id="method"></select></label>
+<button id="analyze" class="primary full">Model with AI</button>
+<button id="local" class="full">Draft locally · no AI</button>
+<p class="meta">Local drafts use sentence splitting. Save only after reviewing. AI requests require a separate send step.</p>
+<button id="sample" class="link">Try a five-entry example</button>
+</div>
+<div id="review" class="pad" hidden></div>
+<div id="history" class="pad" hidden></div>
+</aside>
+<div class="workspace">
+<section id="stage">
+<div class="maphead"><small id="mode">EXAMPLE · WORK & HOME</small><span id="stats"></span></div>
+<canvas id="view" aria-label="Rotatable 3D model. Select a node or an arrow."></canvas>
+<div class="controls"><button id="less" title="Zoom out">−</button><button id="more" title="Zoom in">+</button><button id="reset">Reset</button><button id="flat">2D</button><button id="full">Expand</button></div>
+<div class="key"><span>● Reported</span><span>● Interpretation</span><span>● Uncertain</span></div>
+</section>
+<section class="card pad" id="inspector"></section>
+<section class="card pad" id="checks"></section>
+</div></div>
+<footer>Saved cases stay in this browser. Shared devices and other apps on this origin may have access. <button id="backup" class="link">Export history</button> <button class="link" id="wipe">Clear history</button></footer>
+</main>
+<dialog id="methods"><div class="bar"><h2>Methodology</h2><button data-close>Done</button></div>
+<p>Change the instructions used to construct and investigate models. The output format and evidence rules stay fixed.</p>
+<div id="modules"></div><button class="primary" id="saveMethods">Save methods</button> <button id="defaults">Restore defaults</button></dialog>
+<dialog id="ai"><div class="bar"><h2>Review AI request</h2><button data-close>Close</button></div>
+<p id="sending"></p>
+<details><summary>Exact prompt</summary><textarea id="prompt" readonly rows="9"></textarea></details>
+<h3>Use ChatGPT manually</h3><p>Copy the prompt into a chat, then paste the JSON reply here. This works with your existing ChatGPT account.</p>
+<button id="copy">Copy prompt</button><textarea id="reply" rows="3" placeholder="Paste the JSON reply"></textarea><button id="apply" class="full">Use reply</button>
+<hr><h3>Or connect live AI</h3>
+<p>Loading Puter runs its SDK on this page. Sending shares the prompt with Puter and its model provider. Puter sign-in and usage charges may apply.</p>
+<label>Model ID<input id="model" placeholder="Puter default"></label>
+<button class="primary full" id="send">Connect Puter</button>
+<p id="error" role="status"></p></dialog>
+<div id="toast" hidden role="status"></div>
+<script type="module" src="app.js"></script></body></html>
