@@ -1,22 +1,23 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Alleluia · Reasoning Studio</title><link rel="stylesheet" href="style.css"></head>
-<body><header><div class="brand"><svg width="33" height="36" viewBox="0 0 32 36" stroke="#71e2c6" fill="none" stroke-width="1.6"><path d="M16 2 30 10V26L16 34 2 26V10Z M16 2 2 26H30Z M2 10 16 34 30 10Z"/></svg>Alleluia</div><span class="alpha">ALPHA</span><div class="spacer"></div><a href="../" target="_blank" rel="noopener">Visual library</a><button id="settings">Methods</button></header>
+<body data-step="write"><header><div class="brand"><svg width="33" height="36" viewBox="0 0 32 36" stroke="#71e2c6" fill="none" stroke-width="1.6"><path d="M16 2 30 10V26L16 34 2 26V10Z M16 2 2 26H30Z M2 10 16 34 30 10Z"/></svg>Alleluia</div><div class="spacer"></div><button id="fresh">＋ New</button><button id="archive">History</button><button id="settings" aria-label="Settings and methods">•••</button></header>
 <main>
-<div class="title"><div><small>REASONING STUDIO</small><h1 id="heading">Map a problem</h1></div><button id="fresh">＋ New</button></div>
+<div class="title"><div><small id="step">REASONING STUDIO</small><h1 id="heading">Map a problem</h1></div></div>
 <div id="layout">
 <aside class="card">
-<nav><button data-tab="write" class="active">Describe</button><button data-tab="review">Review</button><button data-tab="history">Timeline</button></nav>
-<div class="pad" id="write">
-<label>Problem<select id="case"></select></label>
-<input id="name" maxlength="80" aria-label="Problem title" placeholder="Give this problem a short name">
-<label>Your account<textarea id="input" rows="6" maxlength="6000" placeholder="What happened? What do you think it means?"></textarea></label>
+<div id="write">
+<canvas id="orbit" aria-hidden="true"></canvas>
+<h1>What’s on your mind?</h1><p>Start in your own words. We’ll take it one idea at a time.</p>
+<div class="composer"><textarea id="input" aria-label="Describe the problem" rows="4" maxlength="6000" placeholder="I’m trying to understand…"></textarea>
+<div class="bar"><button id="moreOptions">＋ Context</button><button id="analyze" class="primary">Begin</button></div>
+<div id="options" hidden>
+<input id="name" maxlength="80" aria-label="Problem title" placeholder="Short title · optional">
 <div class="grid"><label>Importance<select id="weight"><option>Unspecified</option><option>Minor</option><option>Moderate</option><option>Major</option></select></label><label>Feeling, optional<input id="feeling" maxlength="80" placeholder="Your words"></label></div>
-<label>First perspective<select id="method"></select></label>
-<button id="analyze" class="primary full">Model with AI</button>
-<button id="local" class="full">Draft locally · no AI</button>
-<p class="meta">Local drafts use sentence splitting. Save only after reviewing. AI requests require a separate send step.</p>
-<button id="sample" class="link">Try a five-entry example</button>
+<label>First perspective<select id="method"></select></label></div></div>
+<p class="meta" id="privacy"></p>
+<div class="choices"><button id="sample" class="link">Try an example</button><button id="local" class="link">Stay local</button></div>
 </div>
+<div class="pad" hidden id="clarify"></div>
 <div id="review" class="pad" hidden></div>
 <div id="history" class="pad" hidden></div>
 </aside>
@@ -28,22 +29,23 @@
 <div class="key"><span>● Reported</span><span>● Interpretation</span><span>● Uncertain</span></div>
 </section>
 <section class="card pad" id="inspector"></section>
-<section class="card pad" id="checks"></section>
+<details class="card pad"><summary>Inspect the reasoning</summary><div id="checks"></div></details>
 </div></div>
-<footer>Saved cases stay in this browser. Shared devices and other apps on this origin may have access. <button id="backup" class="link">Export history</button> <button class="link" id="wipe">Clear history</button></footer>
 </main>
+<dialog id="saved"><div class="bar"><h2>History</h2><button data-close>Close</button></div><p>Saved in this browser on this site.</p><label>Choose a problem<select id="case"></select></label><button id="resume" class="primary full">Open timeline</button><hr>
+<button id="backup" class="link">Export history</button> · <button id="importBtn" class="link">Import</button><input type="file" hidden id="restore" accept=".json,application/json"><hr><button class="link danger" id="wipe">Clear history</button></dialog>
 <dialog id="methods"><div class="bar"><h2>Methodology</h2><button data-close>Done</button></div>
-<p>Change the instructions used to construct and investigate models. The output format and evidence rules stay fixed.</p>
+<p id="connection"></p><a target="_blank" rel="noopener" href="https://18540707m-hub.github.io/general-category-problem-solver-/">Visual library</a><hr><p>Change the instructions used to construct and investigate models. The output format and evidence rules stay fixed.</p>
 <div id="modules"></div><button class="primary" id="saveMethods">Save methods</button> <button id="defaults">Restore defaults</button></dialog>
 <dialog id="ai"><div class="bar"><h2>Review AI request</h2><button data-close>Close</button></div>
 <p id="sending"></p>
 <details><summary>Exact prompt</summary><textarea id="prompt" readonly rows="9"></textarea></details>
-<h3>Use ChatGPT manually</h3><p>Copy the prompt into a chat, then paste the JSON reply here. This works with your existing ChatGPT account.</p>
+<button id="direct" class="primary full">Send to GPT</button><details id="manual"><summary>Copy into ChatGPT</summary><p>Copy the prompt into a chat, then paste the JSON reply here. This works with your existing ChatGPT account.</p>
 <button id="copy">Copy prompt</button><textarea id="reply" rows="3" placeholder="Paste the JSON reply"></textarea><button id="apply" class="full">Use reply</button>
-<hr><h3>Or connect live AI</h3>
+</details><details id="third"><summary>Use Puter</summary>
 <p>Loading Puter runs its SDK on this page. Sending shares the prompt with Puter and its model provider. Puter sign-in and usage charges may apply.</p>
 <label>Model ID<input id="model" placeholder="Puter default"></label>
-<button class="primary full" id="send">Connect Puter</button>
+<button class="primary full" id="send">Connect Puter</button></details>
 <p id="error" role="status"></p></dialog>
 <div id="toast" hidden role="status"></div>
 <script type="module" src="app.js"></script></body></html>

@@ -23,7 +23,7 @@ jobs:
           enablement: true
       - name: Check modeling rules and assemble both applications
         run: |
-          node --test engine/core.test.mjs
+          node --test engine/core.test.mjs engine/server.test.mjs
           node --input-type=module --check < engine/app.js
           node --input-type=module --check < engine/map.js
           mkdir -p public/engine

@@ -76,3 +76,34 @@ $('more').onclick=()=>{zoom=Math.min(2.5,zoom*1.15);draw()}
 $('less').onclick=()=>{zoom=Math.max(.5,zoom/1.15);draw()}
 $('full').onclick=()=>{$('full').textContent=$('stage').classList.toggle('big')?'Close':'Expand'}
 new ResizeObserver(draw).observe(canvas)
+
+// Two interlaced orbits and a rotating tetrahedron share a projection.
+export function emblem(){
+ const el=$('orbit'),c=el.getContext('2d'),reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+ const vertices=[[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]].map(p=>new Vector3(...p).normalize())
+ let frame
+ function draw(t=0){
+  cancelAnimationFrame(frame)
+  if(!el.clientWidth||document.hidden)return
+  const w=el.clientWidth,h=el.clientHeight,d=Math.min(devicePixelRatio,2),r=h*.33
+  el.width=w*d;el.height=h*d;c.scale(d,d);c.translate(w/2,h/2)
+  const q=new Quaternion().setFromEuler(new Euler(.34+t*.00009,.52+t*.00022,.15))
+  const p=v=>[v.x*r*4/(4-v.z),v.y*r*4/(4-v.z)]
+  const pts=vertices.map(v=>p(v.clone().applyQuaternion(q)))
+  for(let i=0;i<3;i++){
+   c.save();c.rotate(-.52+i*.55);c.strokeStyle=['#6ebfa8a6','#81b4ff70','#71e9ca60'][i]
+   c.lineWidth=1;c.beginPath();c.ellipse(0,0,r*1.63,r*.51,0,0,Math.PI*2);c.stroke()
+   const a=i*2.5+t*.0004
+   c.fillStyle=i===1?'#ffc579':'#adffe9';c.beginPath();c.arc(Math.cos(a)*r*1.63,Math.sin(a)*r*.51,3,0,7);c.fill();c.restore()
+  }
+  for(let i=0;i<4;i++){
+   c.beginPath();pts.filter((_,j)=>i!==j).forEach(([x,y],j)=>j?c.lineTo(x,y):c.moveTo(x,y));c.closePath()
+   c.fillStyle=i%2?'#45dbbd20':'#5090e833';c.fill();c.strokeStyle='#96ffdf98';c.stroke()
+  }
+  c.shadowBlur=18;c.shadowColor='#7be5c6';c.fillStyle='#baffec'
+  for(const [x,y] of pts){c.beginPath();c.arc(x,y,4,0,7);c.fill()}
+  if(!reduce)frame=requestAnimationFrame(draw)
+ }
+ new ResizeObserver(()=>draw()).observe(el)
+ document.addEventListener('visibilitychange',()=>draw());draw()
+}
